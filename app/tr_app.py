@@ -3,6 +3,8 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.1: Check in Booster — ตารางรูปไอเทม: ไอเทมที่ชีทยังไม่มี Aztek Item Id (ช่อง Item Id ขึ้น —) กดเลือกรูปไม่ได้ (ขึ้น “ยังไม่ได้เลือก”) — ตอนนี้ผูกรูปด้วย fdItemNum แทน · มี Id ทีหลังก็ยังใช้รูปเดิมได้
+V1.14.0: 🚀 ออโต้ — ✍ ใส่เลขลงชีท: จบออโต้แล้วพิมพ์ Aztek Item Id + เลข Bundle ลงชีท Google ให้ (Chrome ของเครื่องมือ พิมพ์ทีละช่อง) · ช่องที่มีข้อมูลแล้วไม่เขียนทับเด็ดขาด ชน = แจ้ง + ให้เลือก · เลข Bundle ใต้ป้าย Bundle / ไม่มีป้าย = ช่องว่างบน-ล่างตาราง / Check in Booster = ช่อง Bundle No. · ตรวจซ้ำหลังเขียน
 V1.5.6 : สร้าง Bundle — หน้าต่างนำเข้ามีตัวเลือก “1 ไอเทม 1 บันเดิ้ล” (กิจกรรมพิเศษ เช่น Check-in Booster) ชื่อ = กิจกรรม - ตาราง Day N
 V1.5.7 : สร้าง Bundle (1 ไอเทม 1 บันเดิ้ล) — ต่อท้ายชื่อด้วยเดือน เช่น “… Day 1 (Nov)” จากช่อง Start ในชีท เปลี่ยนเองได้
 V1.5.8 : สร้าง Bundle (1 ไอเทม 1 บันเดิ้ล) — ค้นไอเทมบนเว็บด้วย Aztek Item Id อย่างเดียว ไม่ใช้ fdItemNum
@@ -19879,7 +19881,8 @@ def cib_items(t):
     for sec, rows in (('Free', t.get('free') or []), ('Premium', t.get('prem') or [])):
         for x in rows:
             k = str(x.get('id') or '') or ('kind:' + str(x.get('kind') or ''))
-            o = out.setdefault(k, {'id': str(x.get('id') or ''), 'item': x.get('item') or '', 'Free': [], 'Premium': []})
+            o = out.setdefault(k, {'id': str(x.get('id') or ''), 'item': x.get('item') or '', 'Free': [], 'Premium': [],
+                                   'kind': str(x.get('kind') or ''), 'key': k})   # v1.14.1 ไม่มี Item Id = ผูกรูปด้วย fdItemNum
             o[sec].append(x.get('day'))
             if not o['item'] and x.get('item'):
                 o['item'] = x['item']
@@ -19887,7 +19890,10 @@ def cib_items(t):
 
 
 def cib_pic_of(pics, x):
-    return str((pics or {}).get(str(x.get('id') or '')) or '')
+    """รูปของไอเทม: ตาม Aztek Item Id · v1.14.1 ชีทยังไม่มี Item Id = ตาม fdItemNum (คีย์ 'kind:<เลข>')"""
+    pics = pics or {}
+    i, k = str(x.get('id') or ''), str(x.get('kind') or '')
+    return str((pics.get(i) if i else None) or (pics.get('kind:' + k) if k else None) or '')
 
 
 def cib_dyn(t, pics=None, now=None):
@@ -21095,8 +21101,8 @@ class CibTab:
         out = {}
         for t in self.st.get('rows') or []:
             for it in cib_items(t):
-                k = it['id'] or it['item']
-                o = out.setdefault(k, {'id': it['id'], 'item': it['item'], 'use': []})
+                k = it.get('key') or it['id'] or it['item']       # v1.14.1 ไม่มี Item Id = รวมด้วย fdItemNum (เดิมรวมด้วยชื่อ)
+                o = out.setdefault(k, {'id': it['id'], 'item': it['item'], 'use': [], 'kind': it.get('kind', ''), 'key': k})
                 tr = t.get('tag') or t.get('sheet')
                 if it['Free']:
                     o['use'].append('%s Free D%s' % (tr, ','.join(str(d) for d in it['Free'])))
@@ -21115,8 +21121,8 @@ class CibTab:
             iid = tr.insert('', 'end', values=(it['id'] or '—', it['item'] or '—', ' · '.join(it['use']),
                                                os.path.basename(pth) if pth else '— ยังไม่มีรูป'),
                             tags=() if pth else ('nopic',))
-            self._imap[iid] = it['id']
-            if it['id'] in sel:
+            self._imap[iid] = it.get('key') or it['id']     # v1.14.1 เดิมเก็บ Item Id — แถวที่ไม่มี Id เลยเลือกไม่ได้
+            if self._imap[iid] in sel:
                 tr.selection_add(iid)
 
     def _info(self):
@@ -21196,7 +21202,8 @@ class CibTab:
             return messagebox.showwarning('รูปนี้ใช้ไม่ได้', why)
         for k in ids:
             self._pics()[k] = path
-        self.app.log('Check in Booster: ใส่รูป %s ให้ไอเทม %s' % (os.path.basename(path), ', '.join(ids)), 'INFO')
+        self.app.log('Check in Booster: ใส่รูป %s ให้ไอเทม %s' % (os.path.basename(path), ', '.join(
+            k.replace('kind:', 'fdItemNum ') for k in ids)), 'INFO')
         self._save()
         self.refresh()
 
@@ -28807,6 +28814,720 @@ def auto_install():
 
 
 auto_install()
+
+
+# ============================================================================
+#  [24] ✍ ใส่เลขลงชีท Google (v1.14.0) — เขียน Aztek Item Id + เลข Bundle กลับลงชีทต้นฉบับ (ของใหม่ทั้งก้อน)
+#      ผู้ใช้เลือก: เปิดชีทใน Chrome ของเครื่องมือแล้วพิมพ์ใส่ทีละช่องเหมือนคนทำ (ไม่ใช้ API)
+#      กติกาเหล็กที่ผู้ใช้ย้ำ: **ห้ามทับข้อมูลเดิมเด็ดขาด** — ช่องที่มีอะไรอยู่แล้ว = ไม่เขียน · ชนกัน = แจ้ง + ถามพร้อมตัวเลือก
+#        · Aztek Item Id -> ช่อง Id หน้าตาราง (กติกาเดียวกับตอนนำเข้า Bundle: link_patch_rows เติมเฉพาะช่องว่าง)
+#        · เลข Bundle  -> ช่องว่างแรกใต้ป้าย “Bundle” (ถึงแถวหัวตาราง) · ไม่มีป้าย = ช่องว่างบน (แถวหัวตาราง / แถวเหนือหัว)
+#                         หรือล่างตาราง ในคอลัมน์ Id · ตารางแบบ Check in Booster (มีคอลัมน์ Bundle No.) = ช่อง Bundle No. รายแถว
+#      กันพลาด: โหลดชีทล่าสุดมาวางแผน -> หน้าสรุปให้ยืนยัน -> โหลดซ้ำ ถ้าชีทเปลี่ยนระหว่างรอ = ไม่เขียน
+#               ก่อนพิมพ์ทุกช่องอ่านช่องสูตรว่าว่างจริง · พิมพ์แล้วอ่านกลับ · จบแล้วโหลดชีทมาเทียบทั้งชีทอีกรอบ
+# ============================================================================
+import io as _wbio                               # noqa: E402
+
+WB_PREF = 'auto_writeback'
+WB = {'cancel': False, 'busy': False}
+WB_HOLD = 'ใส่เลขลงชีท'
+WB_BNO_LBL = ('bundleno', 'bundleid', 'เลขbundle', 'เลขบันเดิล', 'เลขบันเดิ้ล', 'bundlenumber')
+WB_LABEL = ('bundle',) + WB_BNO_LBL
+GS_NAMEBOX = '#t-name-box, input.waffle-name-box'
+JS_GS_STATE = r"""() => {
+  const nb = document.querySelector('#t-name-box') || document.querySelector('input.waffle-name-box');
+  const tab = document.querySelector('.docs-sheet-active-tab .docs-sheet-tab-name');
+  const fx = document.querySelector('#t-formula-bar-input .cell-input') || document.querySelector('#t-formula-bar-input');
+  return {box: nb ? nb.value : null, tab: tab ? tab.innerText : null,
+          fx: fx ? (fx.innerText || fx.textContent || '') : null};
+}"""
+JS_GS_TABS = r"""() => Array.from(document.querySelectorAll('.docs-sheet-tab')).map(
+  t => { const n = t.querySelector('.docs-sheet-tab-name'); return n ? n.innerText : ''; })"""
+
+
+class WbAbort(Exception):
+    pass
+
+
+def wb_empty(v):
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def wb_cell(rows, r, c):
+    return rows[r][c] if 0 <= r < len(rows) and rows[r] and 0 <= c < len(rows[r]) else None
+
+
+def wb_a1(r, c):
+    return '%s%d' % (col_letter(c), r + 1)
+
+
+def wb_read(data, sheets):
+    """ไฟล์ xlsx (bytes) -> {ชื่อชีท: แถว} เฉพาะชีทที่เลือก (แถวแบบเดียวกับตัวอ่านเดิม)"""
+    wb = openpyxl.load_workbook(_wbio.BytesIO(data), read_only=True, data_only=True)
+    out = {}
+    try:
+        for s in sheets:
+            if s in wb.sheetnames:
+                out[s] = [list(r) if r else [] for r in wb[s].iter_rows(min_row=1, max_row=SCAN_ROWS, values_only=True)]
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
+    return out
+
+
+def wb_tables(P):
+    """ตารางในชีท -> [{'hr','fc','end','drows','idc','prev'}] (หัว fdItemNum เดียวกับตัวอ่านเดิม)"""
+    heads = _link_heads(P)
+    out = []
+    for k, (hr, anc) in enumerate(heads):
+        nxt = heads[k + 1][0] if k + 1 < len(heads) else len(P)
+        prev = heads[k - 1][0] if k else -1
+        for a in anc:
+            drows, gap = [], 0
+            for r in range(hr + 1, nxt):
+                if src_int(wb_cell(P, r, a)) is None:
+                    gap += 1
+                    if drows and gap >= 2:
+                        break
+                    continue
+                gap = 0
+                drows.append(r)
+            if drows:
+                out.append({'hr': hr, 'fc': a, 'drows': drows, 'end': drows[-1], 'prev': prev,
+                            'idc': link_id_col(P, hr, a, drows)})
+    return out
+
+
+def wb_bno_col(P, t):
+    """คอลัมน์ Bundle No. รายแถว (แบบ Check in Booster) — หัวตารางเขียน Bundle No. / Bundle ID / เลข Bundle"""
+    cs = [c for c, v in enumerate(P[t['hr']] or []) if _hkey(v) in WB_BNO_LBL and c != t['idc']]
+    if not cs:
+        return None
+    left = [c for c in cs if c < t['fc']]
+    return max(left) if left else min(cs)
+
+
+def wb_bundle_spot(R, t, busy=()):
+    """ช่องใส่เลข Bundle ของตาราง (บันเดิลเดียว) -> ('write', r, c) / ('have', r, c, ค่า) / ('noplace', เหตุ)
+    ช่องที่มีอะไรอยู่ (ข้อความ/ตัวเลขอื่น) ไม่แตะเด็ดขาด · ตัวเลขในจุดที่เป็นเลข Bundle = มีเลขอยู่แล้ว (เทียบทีหลัง)
+    busy = แถวหัวตาราง/แถวไอเทมของทุกตารางในชีท — แถวเหนือ/ใต้ตารางที่เป็นของตารางอื่น ห้ามใช้ (ช่อง Id ว่างของตารางอื่น)"""
+    hr, fc = t['hr'], t['fc']
+    col = t['idc'] if t['idc'] is not None else (fc - 1 if fc > 0 else None)
+    lab = None
+    for r in range(hr - 1, max(t['prev'], hr - 9), -1):            # ป้าย Bundle เหนือหัวตาราง (ใกล้สุดก่อน)
+        hits = [c for c, v in enumerate(R[r] or []) if c < fc and _hkey(v) in WB_LABEL]
+        if hits:
+            lab = (r, min(hits, key=lambda c: abs(c - (col if col is not None else c))))
+            break
+    if lab is not None:
+        L, lc = lab
+        for r in range(L + 1, hr + 1):
+            v = wb_cell(R, r, lc)
+            if src_int(v) is not None:
+                return ('have', r, lc, src_int(v))
+            if wb_empty(v):
+                return ('write', r, lc)
+    if col is None:
+        return ('noplace', 'ไม่มีคอลัมน์ให้ใส่เลข Bundle (ตารางชิดซ้ายสุด)')
+    v = wb_cell(R, hr, col)
+    if src_int(v) is not None and lab is None:
+        return ('have', hr, col, src_int(v))                         # เลขบนแถวหัวตารางช่อง Id = เลข Bundle
+    for r in (hr, hr - 1, t['end'] + 1):
+        if r < 0 or (r != hr and r in busy) or (r == hr - 1 and r <= t['prev']):
+            continue
+        if lab is not None and r == lab[0] and col == lab[1]:
+            continue
+        if wb_empty(wb_cell(R, r, col)):
+            return ('write', r, col)
+    return ('noplace', 'ไม่มีช่องว่างใต้ป้าย Bundle / บน / ล่างตาราง (ไม่ทับข้อมูลเดิม)')
+
+
+def wb_plan(rows_by_sheet, book, bundles):
+    """วางแผนว่าจะเขียนอะไรช่องไหน (ยังไม่เขียน) -> [{'sheet','r','c','val','what','st','cur','why','name'}]
+    st: write = ช่องว่าง จะเขียน · have = มีเลขนี้อยู่แล้ว · clash = มีข้อมูลอื่นอยู่ (ไม่เขียน) · noplace = หาที่ไม่ได้
+    bundles: [{'name','id','sheet'(ชื่อสะอาด),'hr','items':[Aztek Id]}] ตามลำดับที่สร้าง"""
+    plan = []
+    cl = lambda s: clean_text(s) or str(s or '')
+    by_clean = {cl(s): s for s in rows_by_sheet}
+    for s, R in rows_by_sheet.items():
+        P, rep = link_patch_rows(R, book)
+        for f in rep['filled']:
+            cur = wb_cell(R, f['r'], f['c'])
+            plan.append({'sheet': s, 'r': f['r'], 'c': f['c'], 'val': str(f['id']), 'what': 'Aztek Item Id',
+                         'st': 'write' if wb_empty(cur) else 'clash', 'cur': cur, 'name': f.get('name') or f['kind'],
+                         'why': '' if wb_empty(cur) else 'ช่องมีข้อมูลอยู่แล้ว'})
+        for f in rep['mism']:
+            plan.append({'sheet': s, 'r': f['r'], 'c': None, 'val': str(f['id']), 'what': 'Aztek Item Id', 'st': 'clash',
+                         'cur': f['sheet_val'], 'name': f['kind'], 'why': 'ชีทเขียน Id อื่นไว้แล้ว'})
+        for f in rep['nocol']:
+            plan.append({'sheet': s, 'r': f['r'], 'c': None, 'val': str(f['id']), 'what': 'Aztek Item Id', 'st': 'noplace',
+                         'cur': None, 'name': f['kind'], 'why': 'หาคอลัมน์ Id ของตารางไม่เจอ'})
+        tabs = wb_tables(P)
+        busy = {t['hr'] for t in tabs} | {r for t in tabs for r in t['drows']}
+        groups = {}
+        for b in bundles:
+            if by_clean.get(cl(b.get('sheet'))) != s:
+                continue
+            ids = [str(x) for x in b.get('items') or []]
+            cand = []
+            for k, t in enumerate(tabs):                                 # ตารางที่มี Id ครบ · หัวตารางแถวเดิม (ตอนนำเข้า) ก่อน
+                if t['idc'] is None:
+                    continue
+                tids = [src_int(wb_cell(P, r, t['idc'])) for r in t['drows']]
+                if ids and set(ids) <= set(tids):
+                    cand.append((0 if t['hr'] == b.get('hr') else 1,
+                                 0 if sorted(ids) == sorted(x for x in tids if x) else 1, k))
+            same = [c for c in cand if c[0] == 0]
+            if not same and len(cand) > 1:
+                plan.append({'sheet': s, 'r': b.get('hr'), 'c': None, 'val': str(b['id']), 'what': 'เลข Bundle',
+                             'st': 'noplace', 'cur': None, 'name': b.get('name'),
+                             'why': 'ตารางในชีทเลื่อน และมีหลายตารางที่ไอเทมตรง — ไม่เดา'})
+                continue
+            if not cand:
+                plan.append({'sheet': s, 'r': b.get('hr'), 'c': None, 'val': str(b['id']), 'what': 'เลข Bundle',
+                             'st': 'noplace', 'cur': None, 'name': b.get('name'), 'why': 'หาตารางของบันเดิลนี้ในชีทไม่เจอ'})
+                continue
+            groups.setdefault(min(cand)[2], []).append(b)
+        for k, gb in groups.items():
+            t = tabs[k]
+            bc = wb_bno_col(P, t)
+            if bc is not None:                                         # Check in Booster: ช่อง Bundle No. รายแถว
+                used = set()
+                for b in gb:
+                    ids = [str(x) for x in b.get('items') or []]
+                    r = next((r for r in t['drows'] if r not in used and len(ids) == 1
+                              and src_int(wb_cell(P, r, t['idc'])) == ids[0]), None)
+                    if r is None:
+                        plan.append({'sheet': s, 'r': t['hr'], 'c': bc, 'val': str(b['id']), 'what': 'เลข Bundle',
+                                     'st': 'noplace', 'cur': None, 'name': b.get('name'),
+                                     'why': 'ตารางมีคอลัมน์ Bundle No. แต่จับคู่แถวไม่ได้ (บันเดิลต้องมี 1 ไอเทม)'})
+                        continue
+                    used.add(r)
+                    plan.append(wb_bundle_entry(s, R, r, bc, b))
+                continue
+            if len(gb) != 1:
+                for b in gb:
+                    plan.append({'sheet': s, 'r': t['hr'], 'c': None, 'val': str(b['id']), 'what': 'เลข Bundle',
+                                 'st': 'noplace', 'cur': None, 'name': b.get('name'),
+                                 'why': 'ตารางเดียวแตกเป็นหลายบันเดิล แต่ไม่มีคอลัมน์ Bundle No.'})
+                continue
+            b = gb[0]
+            sp = wb_bundle_spot(R, t, busy)
+            if sp[0] == 'noplace':
+                plan.append({'sheet': s, 'r': t['hr'], 'c': None, 'val': str(b['id']), 'what': 'เลข Bundle',
+                             'st': 'noplace', 'cur': None, 'name': b.get('name'), 'why': sp[1]})
+            else:
+                plan.append(wb_bundle_entry(s, R, sp[1], sp[2], b))
+    seen = {}
+    for e in plan:                                                     # ช่องเดียวกันห้ามมีสองค่า
+        if e['st'] == 'write':
+            k = (e['sheet'], e['r'], e['c'])
+            if k in seen and seen[k]['val'] != e['val']:
+                for x in (seen[k], e):
+                    x['st'], x['why'] = 'noplace', 'ช่องเดียวกันมีสองค่า — ไม่เขียน'
+            seen.setdefault(k, e)
+    out, keys = [], set()
+    for e in plan:
+        k = (e['sheet'], e['r'], e['c'], e['val'], e['st'])
+        if e['st'] == 'write' and k in keys:
+            continue
+        keys.add(k)
+        out.append(e)
+    return out
+
+
+def wb_bundle_entry(s, R, r, c, b):
+    cur = wb_cell(R, r, c)
+    e = {'sheet': s, 'r': r, 'c': c, 'val': str(b['id']), 'what': 'เลข Bundle', 'cur': cur, 'name': b.get('name'), 'why': ''}
+    if wb_empty(cur):
+        e['st'] = 'write'
+    elif src_int(cur) == str(b['id']):
+        e['st'] = 'have'
+    else:
+        e['st'], e['why'] = 'clash', 'ช่องมีข้อมูลอยู่แล้ว'
+    return e
+
+
+def wb_sig(plan):
+    return sorted((e['sheet'], e['r'], e['c'] if e['c'] is not None else -1, e['val'], e['st']) for e in plan)
+
+
+def wb_where(e):
+    return '%s!%s' % (clean_text(e['sheet']) or e['sheet'],
+                      wb_a1(e['r'], e['c']) if e.get('c') is not None else 'แถว %d' % (e['r'] + 1))
+
+
+def wb_plan_text(plan):
+    W = [e for e in plan if e['st'] == 'write']
+    H = [e for e in plan if e['st'] == 'have']
+    X = [e for e in plan if e['st'] == 'clash']
+    N = [e for e in plan if e['st'] == 'noplace']
+    L = ['จะเขียนลงช่องว่าง %d ช่อง (Aztek Item Id %d · เลข Bundle %d)' % (
+        len(W), sum(1 for e in W if e['what'] != 'เลข Bundle'), sum(1 for e in W if e['what'] == 'เลข Bundle'))]
+    if H:
+        L.append('มีเลขตรงอยู่แล้ว %d ช่อง (ไม่ต้องเขียน)' % len(H))
+    if X:
+        L.append('⛔ ชนข้อมูลเดิม %d ช่อง — จะไม่เขียนทับเด็ดขาด' % len(X))
+    if N:
+        L.append('⚠ หาที่ใส่ไม่ได้ %d รายการ — ต้องใส่เอง' % len(N))
+    if X:
+        L += ['', '⛔ ช่องที่มีข้อมูลอยู่แล้ว (ไม่เขียนทับ):']
+        for e in X[:40]:
+            L.append('   · %s  มี “%s” แต่เครื่องมือได้ %s %s  (%s)' % (
+                wb_where(e), clean_text(num_str(e['cur']))[:30], e['what'], e['val'], str(e.get('name') or '')[:30]))
+    if N:
+        L += ['', '⚠ หาที่ใส่ไม่ได้:']
+        for e in N[:40]:
+            L.append('   · %s %s — %s  (%s)' % (e['what'], e['val'], e['why'], str(e.get('name') or '')[:30]))
+    if W:
+        L += ['', '✍ จะเขียน (เฉพาะช่องที่ว่างอยู่):']
+        for e in W[:200]:
+            L.append('   · %s = %s  (%s · %s)' % (wb_where(e), e['val'], e['what'], str(e.get('name') or '')[:34]))
+        if len(W) > 200:
+            L.append('   · … อีก %d ช่อง' % (len(W) - 200))
+    L += ['', 'ก่อนพิมพ์ทุกช่องจะเช็กอีกรอบว่าว่างจริง (มีคนพิมพ์ก่อน = ข้าม) · เขียนเสร็จโหลดชีทมาเทียบให้อีกรอบ']
+    return '\n'.join(L)
+
+
+def wb_ask(app, plan):
+    """หน้าสรุปก่อนเขียน -> 'write' (เขียนเฉพาะช่องว่าง) / 'cancel' · ชนข้อมูลเดิม = บอกชัด + ให้เลือก"""
+    W = [e for e in plan if e['st'] == 'write']
+    X = [e for e in plan if e['st'] in ('clash', 'noplace')]
+    top = tk.Toplevel(app.root)
+    top.title('✍ ใส่เลขลงชีท')
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    top.geometry('900x600')
+    box = {'v': 'cancel'}
+    tk.Label(top, text='✍ ใส่เลขลงชีท Google — ตรวจก่อนเขียน', bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 12, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    tk.Label(top, text=('⛔ เจอช่องที่มีข้อมูลอยู่แล้ว / หาที่ใส่ไม่ได้ %d รายการ — เครื่องมือจะไม่เขียนทับ เลือกด้านล่างว่าจะทำยังไง' % len(X))
+             if X else 'ทุกช่องที่จะเขียนว่างอยู่ ไม่ทับข้อมูลเดิม',
+             bg=C['bg'], fg=C['err'] if X else C['ok'], font=('Segoe UI', 9, 'bold')).pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', side='bottom', padx=16, pady=(6, 14))
+    tx = scrolledtext.ScrolledText(top, bg=C['input'], fg=C['fg'], font=('Segoe UI', 10), bd=0, wrap='word')
+    tx.pack(fill='both', expand=True, padx=16, pady=(6, 0))
+    tx.insert('1.0', wb_plan_text(plan))
+    tx.config(state='disabled')
+
+    def pick(v):
+        box['v'] = v
+        top.destroy()
+    if W:
+        app._btn(bar, ('เขียนเฉพาะช่องว่าง %d ช่อง (ข้ามช่องที่ชน)' % len(W)) if X else ('เขียน %d ช่อง' % len(W)),
+                 lambda: pick('write'), primary=True).pack(side='right', ipadx=14, ipady=4)
+    app._btn(bar, 'ยกเลิก ไม่เขียนอะไรเลย', lambda: pick('cancel')).pack(side='right', padx=(0, 8), ipadx=12, ipady=4)
+    top.protocol('WM_DELETE_WINDOW', lambda: pick('cancel'))
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    top.wait_window()
+    return box['v']
+
+
+# ---- หน้า Google Sheets (พิมพ์ทีละช่องเหมือนคน) ----
+async def gs_state(page):
+    return await page.evaluate(JS_GS_STATE)
+
+
+async def gs_tab(page, sheet):
+    """ไปแท็บชีท — คลิกแท็บตามชื่อ (ไม่เจอแท็บ = ใช้ช่องชื่อเซลล์ 'ชีท'!A1)"""
+    cl = lambda s: re.sub(r'\s+', ' ', clean_text(s) or str(s or '')).strip()
+    st = await gs_state(page)
+    if st.get('tab') is not None and cl(st['tab']) == cl(sheet):
+        return True
+    names = await page.evaluate(JS_GS_TABS)
+    idx = [i for i, n in enumerate(names or []) if cl(n) == cl(sheet)]
+    if len(idx) == 1:
+        await page.locator('.docs-sheet-tab').nth(idx[0]).click()
+    else:
+        await gs_namebox(page, "'%s'!A1" % str(sheet).replace("'", "''"))
+    await page.wait_for_timeout(700)
+    st = await gs_state(page)
+    return st.get('tab') is not None and cl(st['tab']) == cl(sheet)
+
+
+async def gs_namebox(page, ref):
+    await page.keyboard.press('Escape')
+    nb = page.locator(GS_NAMEBOX).first
+    await nb.click()
+    await page.keyboard.press('Control+A')
+    await page.keyboard.type(ref)
+    await page.keyboard.press('Enter')
+    await page.wait_for_timeout(450)
+
+
+async def gs_goto(page, a1):
+    await gs_namebox(page, a1)
+    return await gs_state(page)
+
+
+async def gs_write(page, sheet, a1, val):
+    """พิมพ์ค่าลง 1 ช่อง -> 'ok' / ('busy', ค่าที่มีอยู่) · หน้าตาไม่ตรง/อ่านกลับไม่ตรง = WbAbort (หยุดทั้งหมด)"""
+    if not await gs_tab(page, sheet):
+        raise WbAbort('เปิดแท็บชีท “%s” ไม่ได้' % (clean_text(sheet) or sheet))
+    st = await gs_goto(page, a1)
+    if st.get('fx') is None or st.get('box') is None:
+        raise WbAbort('หน้า Google Sheets ไม่ตรงที่เครื่องมือรู้จัก (หาช่องชื่อเซลล์/ช่องสูตรไม่เจอ)')
+    if str(st['box']).strip().upper() != a1.upper():
+        raise WbAbort('เลือกช่อง %s ไม่ได้ (ได้ %s — อาจเป็นช่องที่ผสานเซลล์)' % (a1, st['box']))
+    cur = str(st['fx']).replace('​', '').strip()
+    if cur:
+        return ('busy', cur)
+    await page.keyboard.type(str(val))
+    await page.keyboard.press('Enter')
+    await page.wait_for_timeout(500)
+    st = await gs_goto(page, a1)
+    got = str(st.get('fx') or '').replace('​', '').strip()
+    if got != str(val):
+        raise WbAbort('เขียน %s!%s = %s แล้วอ่านกลับได้ “%s” — หยุดก่อน (อาจไม่มีสิทธิ์แก้ไข / ช่องถูกล็อก)'
+                      % (clean_text(sheet) or sheet, a1, val, got[:30]))
+    return 'ok'
+
+
+def wb_verify(before, after, written):
+    """เทียบชีทก่อน/หลังเขียน -> (ช่องที่เขียนแล้วค่าไม่ตรง [(e, ค่า)], ช่องอื่นที่เปลี่ยน [(ชีท, A1, ก่อน, หลัง)])"""
+    bad = []
+    mine = {(e['sheet'], e['r'], e['c']) for e in written}
+    for e in written:
+        v = wb_cell(after.get(e['sheet']) or [], e['r'], e['c'])
+        if src_int(v) != e['val'] and clean_text(num_str(v)) != e['val']:
+            bad.append((e, v))
+    other = []
+    for s, B in before.items():
+        A = after.get(s) or []
+        for r in range(max(len(B), len(A))):
+            rb, ra = (B[r] if r < len(B) else None) or [], (A[r] if r < len(A) else None) or []
+            for c in range(max(len(rb), len(ra))):
+                vb = rb[c] if c < len(rb) else None
+                va = ra[c] if c < len(ra) else None
+                if (s, r, c) in mine or (wb_empty(vb) and wb_empty(va)) or vb == va:
+                    continue
+                other.append((s, wb_a1(r, c), vb, va))
+    return bad, other
+
+
+def wb_bundles(app, path, made0=0):
+    """บันเดิลที่สร้างได้เลขแล้ว + ตารางในชีท (จดไว้ตอนนำเข้า) — จับชื่อตามลำดับที่สร้าง"""
+    fb = os.path.basename(path or '')
+    pool = [b for b in list(getattr(app, 'bq', None) or []) if (b.get('_link') or {}).get('file') in (fb, '', None)
+            and b.get('_link')]
+    out, used = [], set()
+    for m in list(getattr(app, 'made', None) or [])[made0:]:
+        bid = str(m.get('id') or '').strip()
+        if not re.fullmatch(r'\d+', bid):
+            continue
+        k = next((i for i, b in enumerate(pool) if i not in used and b.get('name') == m.get('name')), None)
+        if k is None:
+            continue
+        used.add(k)
+        b = pool[k]
+        out.append({'name': b.get('name'), 'id': bid, 'sheet': b['_link'].get('sheet'), 'hr': b['_link'].get('hr'),
+                    'items': [str(it.get('id') or '') for it in b.get('items') or []]})
+    return out
+
+
+def wb_thread(app, ctx, book, bundles, q, ev, box):
+    res = {'err': '', 'written': [], 'busy': [], 'bad': [], 'other': [], 'plan': [], 'cancel': False}
+    sheets = list(ctx.get('sheets') or [])
+
+    def say(t, k='INFO'):
+        q.put(('log', t, k))
+
+    async def work():
+        kw = dict(launch_kwargs(False))
+        kw['ignore_default_args'] = ['--enable-automation']
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch_persistent_context(**kw)
+            page = browser.pages[0] if browser.pages else await browser.new_page()
+            hold = False
+            try:
+                say('✍ เปิดชีทใน Chrome ของเครื่องมือ…')
+                await drive_open(page, GSHEET_EDIT % ctx['sid'], lambda t: say(t.replace('เข้าโฟลเดอร์รูปได้', 'แก้ไขชีทนี้ได้')))
+                b, _ = await gsheet_fetch(page, ctx['sid'], say)
+                before = wb_read(b, sheets)
+                if not before:
+                    raise WbAbort('ไม่เจอชีทที่เลือกไว้ในไฟล์ล่าสุด (ชื่อชีทเปลี่ยน?)')
+                plan = wb_plan(before, book, bundles)
+                res['plan'] = plan
+                q.put(('plan', plan))
+                while not ev.wait(0.3):
+                    if WB['cancel']:
+                        break
+                if WB['cancel'] or box.get('v') != 'write':
+                    res['cancel'] = True
+                    return
+                b, _ = await gsheet_fetch(page, ctx['sid'], say)            # โหลดซ้ำ — ชีทเปลี่ยนระหว่างรอ = ไม่เขียน
+                before = wb_read(b, sheets)
+                if wb_sig(wb_plan(before, book, bundles)) != wb_sig(plan):
+                    raise WbAbort('ชีทถูกแก้ระหว่างรอยืนยัน — ยังไม่ได้เขียนอะไร กดใส่เลขลงชีทใหม่อีกครั้ง')
+                await page.wait_for_selector(GS_NAMEBOX, timeout=60000)
+                todo = [e for e in plan if e['st'] == 'write']
+                hold = True
+                for k, e in enumerate(todo, 1):
+                    if WB['cancel']:
+                        res['cancel'] = True
+                        break
+                    a1 = wb_a1(e['r'], e['c'])
+                    q.put(('prog', k - 1, len(todo), a1))
+                    r = await gs_write(page, e['sheet'], a1, e['val'])
+                    if r == 'ok':
+                        res['written'].append(e)
+                        say('   ✍ %s = %s  (%s)' % (wb_where(e), e['val'], e['what']))
+                    else:
+                        res['busy'].append((e, r[1]))
+                        say('   ⛔ %s มี “%s” อยู่แล้วตอนจะพิมพ์ — ข้าม ไม่เขียนทับ' % (wb_where(e), r[1][:30]), 'WARN')
+                q.put(('prog', len(todo), len(todo), 'ตรวจ'))
+                if res['written']:
+                    for n in range(3):                                      # รอ Google บันทึก แล้วโหลดมาเทียบ
+                        await page.wait_for_timeout(2500)
+                        b, _ = await gsheet_fetch(page, ctx['sid'], say)
+                        after = wb_read(b, sheets)
+                        res['bad'], res['other'] = wb_verify(before, after, res['written'])
+                        if not res['bad']:
+                            break
+            except WbAbort as ex:
+                res['err'] = str(ex)
+                hold = hold or bool(res['written'])
+            except DriveNeedLogin as ex:
+                res['err'] = 'ยังไม่ได้ล็อกอิน Google (%s)' % ex
+            except Exception as ex:
+                res['err'] = str(ex)[:200]
+                hold = hold or bool(res['written'])
+            finally:
+                app.c_running = False
+                res['_sent'] = True
+                q.put(('done', res))
+                if hold and _live_pages(browser):                            # เปิดหน้าชีทค้างไว้ให้ตรวจ
+                    CHROME_HOLD.update(on=True, close=False, what=WB_HOLD, thread=threading.current_thread())
+                    try:
+                        while not CHROME_HOLD['close'] and _live_pages(browser):
+                            await asyncio.sleep(0.7)
+                    finally:
+                        CHROME_HOLD.update(on=False, close=False, what='')
+                try:
+                    await browser.close()
+                except Exception:
+                    pass
+    try:
+        asyncio.run(work())
+    except Exception as ex:
+        if not res.get('_sent'):
+            res['err'] = res['err'] or str(ex)[:200]
+            app.c_running = False
+            res['_sent'] = True
+            q.put(('done', res))
+
+
+def wb_start(app, ctx, on_done=None):
+    """เริ่มใส่เลขลงชีท · ctx = {'sid','path','sheets','made0'} · on_done(res) เรียกบนเธรดหลักตอนจบ"""
+    if WB.get('busy'):
+        return messagebox.showinfo('ใส่เลขลงชีท', 'กำลังใส่เลขลงชีทอยู่')
+    book = link_items_book(app)[0]
+    bundles = wb_bundles(app, ctx.get('path'), ctx.get('made0', 0))
+    if not book and not bundles:
+        app.log('✍ ใส่เลขลงชีท: ยังไม่มี Aztek Item Id / เลข Bundle ให้ใส่', 'INFO')
+        if on_done:
+            on_done({'err': '', 'written': [], 'busy': [], 'bad': [], 'other': [], 'plan': [], 'cancel': False, 'none': True})
+        return
+    WB.update(cancel=False, busy=True)
+    app.c_running = True
+    q, ev, box = queue.Queue(), threading.Event(), {}
+    app.log('✍ ใส่เลขลงชีท: Aztek Item Id %d ตัว · เลข Bundle %d อัน — โหลดชีทล่าสุดมาวางแผนก่อน' % (len(book), len(bundles)), 'STEP')
+    threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True).start()
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+
+
+def wb_poll(app, q, ev, box, on_done):
+    try:
+        while True:
+            it = q.get_nowait()
+            if it[0] == 'log':
+                app.log(it[1], it[2])
+            elif it[0] == 'prog':
+                app.set_progress(*it[1:])
+            elif it[0] == 'plan':
+                box['v'] = wb_ask(app, it[1]) if not WB['cancel'] else 'cancel'
+                ev.set()
+            elif it[0] == 'done':
+                return wb_done(app, it[1], on_done)
+    except queue.Empty:
+        pass
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+
+
+def wb_done(app, res, on_done):
+    WB['busy'] = False
+    W, B, X = res['written'], res['busy'], res['bad']
+    if res['err']:
+        app.log('✍ ใส่เลขลงชีท หยุด: %s' % res['err'], 'ERR')
+    if res['cancel'] and not W:
+        app.log('✍ ใส่เลขลงชีท: ยกเลิก — ไม่ได้เขียนอะไร', 'INFO')
+    if W or B:
+        app.log('✍ ใส่เลขลงชีท: เขียนแล้ว %d ช่อง · ข้าม (มีข้อมูลตอนจะพิมพ์) %d ช่อง' % (len(W), len(B)),
+                'OK' if W and not (B or X or res['err']) else 'WARN')
+    for e, v in X:
+        app.log('   ✗ ตรวจหลังเขียน: %s ควรเป็น %s แต่ในชีทเป็น “%s”' % (wb_where(e), e['val'], clean_text(num_str(v))[:30]), 'ERR')
+    for s, a1, vb, va in res['other'][:20]:
+        app.log('   ⚠ ช่องอื่นเปลี่ยนระหว่างเขียน: %s!%s “%s” → “%s” (อาจมีคนแก้พร้อมกัน)'
+                % (clean_text(s) or s, a1, clean_text(num_str(vb))[:20], clean_text(num_str(va))[:20]), 'WARN')
+    if not res.get('none') and not (res['cancel'] and not W):
+        msg = 'เขียนลงชีทแล้ว %d ช่อง' % len(W)
+        if B:
+            msg += '\n\n⛔ ข้าม %d ช่องที่มีคนพิมพ์ไว้ตอนจะเขียน (ไม่ทับ):\n%s' % (len(B), '\n'.join(
+                '· %s มี “%s”' % (wb_where(e), v[:20]) for e, v in B[:8]))
+        if X:
+            msg += '\n\n✗ ตรวจหลังเขียนไม่ตรง %d ช่อง — ดูใน Log แล้วแก้ในชีท' % len(X)
+        if res['other']:
+            msg += '\n\n⚠ มีช่องอื่นเปลี่ยนระหว่างเขียน %d ช่อง (อาจมีคนแก้พร้อมกัน) — ดูใน Log' % len(res['other'])
+        if res['err']:
+            msg += '\n\nหยุดกลางทาง: %s' % res['err']
+        if W and not res['err']:
+            msg += '\n\nหน้าชีทเปิดค้างไว้ให้ตรวจ — ดูเสร็จปิดหน้าต่าง Chrome ได้เลย'
+        (messagebox.showinfo if not (B or X or res['err']) else messagebox.showwarning)('ใส่เลขลงชีท', msg)
+    if on_done:
+        on_done(res)
+
+
+def wb_button_state(app):
+    w = getattr(app, '_auto', None) or {}
+    try:
+        w['wb_btn'].config(state='normal' if AUTO.get('last') and AUTO.get('run') is None else 'disabled')
+    except Exception:
+        pass
+
+
+def wb_manual(app):
+    """ปุ่ม ✍ ใส่เลขลงชีท — ใช้ชีท/ผลของออโต้รอบล่าสุด"""
+    ctx = AUTO.get('last')
+    if not ctx:
+        return messagebox.showinfo('ใส่เลขลงชีท', 'ยังไม่มีรอบออโต้ให้ใส่เลข — รันออโต้ก่อนนะ')
+    if AUTO.get('run') is not None:
+        return messagebox.showinfo('ใส่เลขลงชีท', 'ออโต้กำลังทำงานอยู่')
+    if chrome_held_ask(app, lambda: wb_manual(app)):
+        return
+    if app.running or app.c_running or getattr(app, 'b_running', False) or getattr(app, 'w_running', False):
+        return messagebox.showinfo('กำลังทำงาน', 'มีงานอื่นใช้ Chrome อยู่ — รอให้เสร็จก่อนนะ')
+    wb_start(app, ctx)
+
+
+def wb_auto(run):
+    """ขั้นสุดท้ายของออโต้: ปิด Chrome ที่ค้าง (ถ้ามี) แล้วใส่เลขลงชีท"""
+    app = run.app
+    run.stage = 'writeback'
+    run.status('5/5 ใส่เลขลงชีท…')
+    if CHROME_HOLD['on']:
+        CHROME_HOLD['close'] = True
+        th = CHROME_HOLD.get('thread')
+
+        def _w(n=0):
+            if (CHROME_HOLD['on'] or (th is not None and th.is_alive())) and n < 150:
+                return app.root.after(200, lambda: _w(n + 1))
+            app.root.after(300, lambda: wb_auto(run))
+        return _w()
+
+    def fin(res):
+        if AUTO.get('run') is not run:
+            return
+        n = len(res['written'])
+        tail = ('ใส่เลขลงชีท %d ช่อง' % n) if n else ('ไม่ได้ใส่เลขลงชีท' if not res.get('none') else 'ไม่มีเลขให้ใส่ลงชีท')
+        if res['err'] or res['bad']:
+            return run.end('สร้างครบแล้ว แต่ใส่เลขลงชีทมีปัญหา — %s' % (res['err'] or 'ตรวจหลังเขียนไม่ตรง (ดู Log)'), 'WARN', popup=False)
+        run.end('เสร็จครบ — สร้าง Item %d · สร้าง Bundle %d · %s' % (
+            run._wb_ni, run._wb_nb, tail), 'OK')
+    wb_start(app, {'sid': run.sid, 'path': run.path, 'sheets': list(run.sheets), 'made0': run.bund0}, fin)
+
+
+def wb_install():
+    global finish_chrome, _wb_fc0, auto_ui, _wb_ui0, auto_stop, _wb_stop0
+    if getattr(AutoRun, '_wb', False):
+        return
+    AUTO_STAGE_TH['writeback'] = 'ใส่เลขลงชีท'
+    bd0, end0 = AutoRun.bundle_done, AutoRun.end
+
+    def bundle_done(self):
+        app = self.app
+        on = bool((getattr(app, 'prefs', None) or {}).get(WB_PREF, True))
+        if not on or app.b_cancel or self.stop:
+            return bd0(self)
+        self._wb_nb = len(app.made) - self.bund0
+        self._wb_ni = len(app.made_items) - self.made0 if self.n_create else 0
+        self.log('สร้าง Bundle เสร็จ (%d อัน) — ต่อด้วยใส่เลขลงชีท' % self._wb_nb, 'STEP')
+        self.step(lambda: wb_auto(self), 'ใส่เลขลงชีท')
+
+    def end(self, *a, **k):
+        if self.path and self.sheets and self.sid:
+            AUTO['last'] = {'sid': self.sid, 'path': self.path, 'sheets': list(self.sheets), 'made0': self.bund0}
+        r = end0(self, *a, **k)
+        wb_button_state(self.app)
+        return r
+    AutoRun.bundle_done, AutoRun.end, AutoRun._wb = bundle_done, end, True
+
+    _wb_fc0 = finish_chrome
+
+    async def fc(app, browser, what, headless=False):
+        _r = AUTO.get('run')
+        if (_r is not None and what == 'สร้าง Bundle' and not (_r.pause_req or _r.hold_each)
+                and bool((getattr(app, 'prefs', None) or {}).get(WB_PREF, True))):
+            try:
+                app.log('🚀 ออโต้: สร้าง Bundle เสร็จ — ปิด Chrome แล้วไปใส่เลขลงชีท', 'INFO')
+            except Exception:
+                pass
+            try:
+                await browser.close()
+            except Exception:
+                pass
+            return
+        return await _wb_fc0(app, browser, what, headless)
+    finish_chrome = fc
+
+    _wb_stop0 = auto_stop
+
+    def stop(app):
+        run = AUTO.get('run')
+        if run is not None and run.stage == 'writeback' and not run.paused:
+            WB['cancel'] = True
+            run.stop = True
+            run.log('กำลังหยุดใส่เลขลงชีท… (หยุดหลังช่องที่พิมพ์อยู่)', 'WARN')
+            return run.end('หยุดแล้วระหว่างใส่เลขลงชีท (ช่องที่เขียนไปแล้วดูใน Log)', 'WARN', popup=False)
+        return _wb_stop0(app)
+    auto_stop = stop
+
+    _wb_ui0 = auto_ui
+
+    def ui(app):
+        inner = _wb_ui0(app)
+        try:
+            bar = app._auto['go'].master
+            v = tk.BooleanVar(value=bool((getattr(app, 'prefs', None) or {}).get(WB_PREF, True)))
+
+            def chg():
+                try:
+                    app.prefs[WB_PREF] = bool(v.get())
+                    save_prefs(app.prefs)
+                except Exception:
+                    pass
+            tk.Checkbutton(bar, text='✍ ใส่เลขลงชีทให้ด้วย (ถามก่อนเขียน)', variable=v, command=chg,
+                           bg=C['bg'], fg=C['ok'], selectcolor=C['bg'], activebackground=C['bg'],
+                           activeforeground=C['ok'], font=('Segoe UI', 9)).pack(side='left', padx=(12, 0))
+            wbtn = app._btn(bar, '✍  ใส่เลขลงชีท', lambda: wb_manual(app))
+            wbtn.config(state='disabled')
+            wbtn.pack(side='left', padx=(8, 0), ipadx=8, ipady=3)
+            app._auto.update(wb_var=v, wb_btn=wbtn)
+        except Exception as ex:
+            try:
+                app.log('วางปุ่ม ✍ ใส่เลขลงชีท ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return inner
+    auto_ui = ui
+
+
+wb_install()
 
 
 if __name__ == '__main__':
