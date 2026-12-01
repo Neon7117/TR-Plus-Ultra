@@ -1,6 +1,15 @@
 {
-  "version": "1.14.1",
+  "version": "1.14.2",
   "history": [
+    {
+      "version": "1.14.2",
+      "date": "2026-12-01",
+      "changes": [
+        "สร้าง Item › ☁ ใส่รูปจาก Drive: ไอเทมสวมใส่ fdPosition 1–14 ค้นด้วยชื่อโฟลเดอร์แทนเลข เช่น 13 accbooster + fdItemKind 2003 = all_accbooster_2003.png (เดิมค้น all_013_2003 เลยไม่เจอ)",
+        "1 head · 2 topbody · 3 downbody · 4 foot · 5 acchead · 6 accface · 7 acchand · 8 accback · 9 accneck · 10 pet · 11 expansion · 12 accwrist · 13 accbooster · 14 acctail · เลขอื่น (250, 301, 620 …) ค้นแบบเลขเหมือนเดิม",
+        "ไม่เจอชื่อโฟลเดอร์ ลองต่อเอง: เติม/ไม่เติม 0 แล้วลองแบบเลข (all_013_2003 / all_13_2003) · เจอแบบไหนบอกใน Log · เอาเฉพาะไฟล์ชื่อตรงเป๊ะ"
+      ]
+    },
     {
       "version": "1.14.1",
       "date": "2026-12-01",

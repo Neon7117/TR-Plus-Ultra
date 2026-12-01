@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.2: สร้าง Item — ☁ ใส่รูปจาก Drive: ไอเทมสวมใส่ fdPosition 1–14 ค้นด้วยชื่อโฟลเดอร์ เช่น 13 accbooster + fdItemKind 2003 = all_accbooster_2003.png (เดิมค้น all_013_2003 เลยไม่เจอ) · ไม่เจอค่อยลองแบบเติม/ไม่เติม 0 และแบบเลข
 V1.14.1: Check in Booster — ตารางรูปไอเทม: ไอเทมที่ชีทยังไม่มี Aztek Item Id (ช่อง Item Id ขึ้น —) กดเลือกรูปไม่ได้ (ขึ้น “ยังไม่ได้เลือก”) — ตอนนี้ผูกรูปด้วย fdItemNum แทน · มี Id ทีหลังก็ยังใช้รูปเดิมได้
 V1.14.0: 🚀 ออโต้ — ✍ ใส่เลขลงชีท: จบออโต้แล้วพิมพ์ Aztek Item Id + เลข Bundle ลงชีท Google ให้ (Chrome ของเครื่องมือ พิมพ์ทีละช่อง) · ช่องที่มีข้อมูลแล้วไม่เขียนทับเด็ดขาด ชน = แจ้ง + ให้เลือก · เลข Bundle ใต้ป้าย Bundle / ไม่มีป้าย = ช่องว่างบน-ล่างตาราง / Check in Booster = ช่อง Bundle No. · ตรวจซ้ำหลังเขียน
 V1.5.6 : สร้าง Bundle — หน้าต่างนำเข้ามีตัวเลือก “1 ไอเทม 1 บันเดิ้ล” (กิจกรรมพิเศษ เช่น Check-in Booster) ชื่อ = กิจกรรม - ตาราง Day N
@@ -27446,18 +27447,38 @@ def drive_pad3(n):
     return str(int(s)).zfill(3) if re.fullmatch(r'\d+', s) else ''
 
 
+# v1.14.2 ไอเทมสวมใส่ fdPosition 1–14: ชื่อรูปใช้ชื่อโฟลเดอร์แทนเลข (ผู้ใช้: 13. accbooster + 2003 = all_accbooster_2003.png)
+DRIVE_SLOT = {1: 'head', 2: 'topbody', 3: 'downbody', 4: 'foot', 5: 'acchead', 6: 'accface', 7: 'acchand',
+              8: 'accback', 9: 'accneck', 10: 'pet', 11: 'expansion', 12: 'accwrist', 13: 'accbooster', 14: 'acctail'}
+
+
 def drive_pic_stem(d):
     """แถวในคิว -> ชื่อรูปที่ต้องหา (ไม่มีนามสกุล) · ไม่มี fdPosition/fdItemKind = ''
 
     ชื่อไฟล์ใน Drive เติม 0 นำหน้าให้ครบ 3 หลัก เช่น fdPosition 301 + fdItemKind 4
     = all_301_004.png (ไม่ใช่ all_301_4.png)
+    v1.14.2 fdPosition 1–14 (ไอเทมสวมใส่) = ชื่อโฟลเดอร์ เช่น 13 + 2003 = all_accbooster_2003
     """
     pos, ik = drive_pad3(d.get('pos')), drive_pad3(d.get('ikind'))
-    return 'all_%s_%s' % (pos, ik) if pos and ik else ''
+    if not (pos and ik):
+        return ''
+    slot = DRIVE_SLOT.get(int(pos))
+    return 'all_%s_%s' % (slot or pos, ik)
 
 
 def drive_stem_alts(stem):
-    """ชื่อที่จะลองค้นใน Drive เรียงตามลำดับ — แบบเติม 0 ก่อน แล้วค่อยแบบไม่เติม (ไฟล์เก่า)"""
+    """ชื่อที่จะลองค้นใน Drive เรียงตามลำดับ — แบบเติม 0 ก่อน แล้วค่อยแบบไม่เติม (ไฟล์เก่า)
+    v1.14.2 ชื่อไอเทมสวมใส่ (all_accbooster_2003): ชื่อโฟลเดอร์ เติม 0 / ไม่เติม → ไม่เจอค่อยลองแบบเลข (all_013_2003 …)"""
+    w = re.fullmatch(r'(.*?_)([a-z]+)_(\d+)', str(stem or '').strip(), re.I)
+    num = {v: k for k, v in DRIVE_SLOT.items()}.get(w.group(2).lower()) if w else None
+    if num is not None:
+        pre, nm, b = w.group(1), w.group(2), w.group(3)
+        out = []
+        for n in ['%s%s_%s' % (pre, nm, bb) for bb in (b.zfill(3), str(int(b)))] + \
+                drive_stem_alts('%s%s_%s' % (pre, str(num).zfill(3), b)):
+            if n not in out:
+                out.append(n)
+        return out
     m = re.fullmatch(r'(.*?_)(\d+)_(\d+)', str(stem or '').strip())
     if not m:
         return [stem] if stem else []
@@ -27663,7 +27684,7 @@ async def drive_search(page, stem, say, wait=None):
         cands = await drive_search_one(page, s, say, wait)
         if cands:
             if i:
-                say('☁ เจอแบบไม่เติม 0: %s' % s)
+                say('☁ เจอชื่อแบบอื่น: %s (ไม่ใช่ %s)' % (s, stem))
             return cands
     return []
 
