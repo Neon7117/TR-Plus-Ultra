@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.3: ค้นหา / สร้าง Item — ชีทที่ไม่มีคอลัมน์ Itemmove: ชื่อลงท้าย (Storage) = แลกเปลี่ยนได้ · (Gift) = ไม่ได้ → fdItemNum เดียวกันแบบ Gift กับ Storage เป็นคนละไอเทม (ค้นหาแยก · สร้างแยก ติ๊ก/ไม่ติ๊กแลกเปลี่ยนได้) · ไอเทมแลกเปลี่ยนได้ต่อท้ายชื่อ (Storage) แทน (Gift)
 V1.14.2: สร้าง Item — ☁ ใส่รูปจาก Drive: ไอเทมสวมใส่ fdPosition 1–14 ค้นด้วยชื่อโฟลเดอร์ เช่น 13 accbooster + fdItemKind 2003 = all_accbooster_2003.png (เดิมค้น all_013_2003 เลยไม่เจอ) · ไม่เจอค่อยลองแบบเติม/ไม่เติม 0 และแบบเลข
 V1.14.1: Check in Booster — ตารางรูปไอเทม: ไอเทมที่ชีทยังไม่มี Aztek Item Id (ช่อง Item Id ขึ้น —) กดเลือกรูปไม่ได้ (ขึ้น “ยังไม่ได้เลือก”) — ตอนนี้ผูกรูปด้วย fdItemNum แทน · มี Id ทีหลังก็ยังใช้รูปเดิมได้
 V1.14.0: 🚀 ออโต้ — ✍ ใส่เลขลงชีท: จบออโต้แล้วพิมพ์ Aztek Item Id + เลข Bundle ลงชีท Google ให้ (Chrome ของเครื่องมือ พิมพ์ทีละช่อง) · ช่องที่มีข้อมูลแล้วไม่เขียนทับเด็ดขาด ชน = แจ้ง + ให้เลือก · เลข Bundle ใต้ป้าย Bundle / ไม่มีป้าย = ช่องว่างบน-ล่างตาราง / Check in Booster = ช่อง Bundle No. · ตรวจซ้ำหลังเขียน
@@ -3211,6 +3212,12 @@ def item_pic_share(rows, i, old, suffix=DEFAULT_SUFFIX):
     return out
 
 
+def name_move(name):
+    """v1.14.2 ชื่อไอเทมบอกแลกเปลี่ยน: คำ Gift / Storage ตัวท้ายสุดในชื่อ -> 'gift' / 'storage' / '' (ไม่มี)
+    เช่น “การโบยบินของไอซ์ดรากอน 30 วัน (Storage)” -> 'storage'"""
+    ms = re.findall(r'(?<![A-Za-z])(gift|storage)(?![A-Za-z])', str(name or ''), re.I)
+    return ms[-1].lower() if ms else ''
+
 def make_item_name(cname, suffix='', dur=''):
     """ประกอบชื่อที่จะกรอกลงเว็บ: <ชื่อ> <คำต่อท้าย> (<X> วัน)
 
@@ -3232,6 +3239,8 @@ def make_item_name(cname, suffix='', dur=''):
 def row_to_item(r, type_name=DEFAULT_TYPE, suffix=DEFAULT_SUFFIX, price='', mail=''):
     """แปลงแถวที่อ่านจากชีท -> ข้อมูลไอเทมสำหรับหน้า create"""
     cname = r.get('cname') or r.get('disp') or ''
+    if r.get('trade') == 'yes' and str(suffix or '').strip().lower() == '(gift)':
+        suffix = '(Storage)'          # v1.14.2 แลกเปลี่ยนได้ (Storage) = ต่อท้ายชื่อ (Storage) แทน (Gift)
     if r.get('has_qty'):
         name = make_item_name(cname, suffix, r.get('dur', ''))
     else:
@@ -3525,10 +3534,13 @@ def parse_master_rows(rows, seen=None, dups=None):
             # ต้องมีตัวอักษรจริงในชื่อ ไม่ใช่ตัวเลขล้วน (กันแถวยอดรวม)
             if not name.strip() or not re.search(r'[^\d.,\s]', name):
                 continue
+            nmv = name_move(name)             # v1.14.2 ชื่อลงท้าย (Gift)/(Storage) = บอกแลกเปลี่ยน
             if t['move'] is not None:
                 mc = cells[t['move']] if t['move'] < len(cells) else ''
                 trade, known = move_to_trade(mc)
                 move_raw = clean_text(mc)
+            elif nmv:                         # v1.14.2 ไม่มีคอลัมน์ Itemmove: Storage ในชื่อ = แลกเปลี่ยนได้ · Gift = ไม่ได้
+                trade, known, move_raw = ('yes' if nmv == 'storage' else 'no'), True, nmv.capitalize()
             else:
                 trade, known, move_raw = 'any', True, ''
             amt, amt_raw = master_amt(cells[t['amt']] if t.get('amt') is not None and t['amt'] < len(cells)
@@ -3592,6 +3604,9 @@ def parse_master_rows(rows, seen=None, dups=None):
             if amt_raw:
                 chk.append(chk_new('stop', 'Amt = “%s” อ่านเป็นตัวเลขไม่ได้ — คิดเป็น 1 (เช็กในชีทก่อนนะ)'
                                    % amt_raw, 'qty', qty))
+            if t['move'] is not None and known and nmv and trade != ('yes' if nmv == 'storage' else 'no'):
+                chk.append(chk_new('warn', 'Itemmove = “%s” แต่ชื่อลงท้าย (%s) — ไม่ตรงกัน ใช้ตามคอลัมน์ Itemmove เช็กชีทอีกที'
+                                   % (move_raw or 'ว่าง', nmv.capitalize()), 'trade', trade))
             if not known:
                 chk.append(chk_new('stop', 'Itemmove = “%s” ไม่รู้จัก (รู้จักแค่ Storage/Gift/Yes/No) — '
                                            'ตัวนี้ไม่กรองแลกเปลี่ยน' % move_raw, 'trade', trade))
@@ -3601,7 +3616,8 @@ def parse_master_rows(rows, seen=None, dups=None):
 
             row_d = {'kind': kind, 'name': '', 'disp': disp,
                      'dur': dur, 'trade': trade, 'qty': qty,
-                     'has_move': t['move'] is not None,
+                     'has_move': t['move'] is not None or bool(nmv),
+                     'move_src': 'col' if t['move'] is not None else ('name' if nmv else ''),
                      'move_raw': move_raw, 'move_bad': not known,
                      # ---- ใช้ตอน "สร้างไอเทม" ----
                      'raw': name.strip(), 'cname': cname,
