@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.4: ตรวจไอเทม — ชื่อเดียวกันแต่จำนวนชิ้น (หรือระยะเวลา) ในชื่อต่างกัน + fdItemNum คนละเลข = คนละชุดไอเทมจริง (กล่องเหมันต์สีขาว 3 ชิ้น 104670 · 10 ชิ้น 104672) → ⚠ เหลือง รีมาร์ค ไม่หยุด · ⛔ เฉพาะชื่อ+จำนวน+ระยะเวลาเหมือนกันหมดแต่เลขต่าง
 V1.14.3: ค้นหา / สร้าง Item — ชีทที่ไม่มีคอลัมน์ Itemmove: ชื่อลงท้าย (Storage) = แลกเปลี่ยนได้ · (Gift) = ไม่ได้ → fdItemNum เดียวกันแบบ Gift กับ Storage เป็นคนละไอเทม (ค้นหาแยก · สร้างแยก ติ๊ก/ไม่ติ๊กแลกเปลี่ยนได้) · ไอเทมแลกเปลี่ยนได้ต่อท้ายชื่อ (Storage) แทน (Gift)
 V1.14.2: สร้าง Item — ☁ ใส่รูปจาก Drive: ไอเทมสวมใส่ fdPosition 1–14 ค้นด้วยชื่อโฟลเดอร์ เช่น 13 accbooster + fdItemKind 2003 = all_accbooster_2003.png (เดิมค้น all_013_2003 เลยไม่เจอ) · ไม่เจอค่อยลองแบบเติม/ไม่เติม 0 และแบบเลข
 V1.14.1: Check in Booster — ตารางรูปไอเทม: ไอเทมที่ชีทยังไม่มี Aztek Item Id (ช่อง Item Id ขึ้น —) กดเลือกรูปไม่ได้ (ขึ้น “ยังไม่ได้เลือก”) — ตอนนี้ผูกรูปด้วย fdItemNum แทน · มี Id ทีหลังก็ยังใช้รูปเดิมได้
@@ -3395,13 +3396,24 @@ def master_dup_check(rows, dups):
 def master_name_clash_check(rows):
     """v1.13.0 ชื่อเดียวกัน (ตัด Gift / ช่องว่าง / N ชิ้น ออกแล้ว) แต่ fdItemNum คนละเลข
     = ชีทวางชื่อผิดแถว (เคสจริง: 126811 กับ 126805 ได้ชื่อ “ตรากระต่ายอวกาศ” เหมือนกัน)
-    → ⛔ ทุกแถวในกลุ่ม ให้หยุดไปแก้ชีทก่อน · ไม่เปลี่ยนค่าให้เอง"""
+    → ⛔ ทุกแถวในกลุ่ม ให้หยุดไปแก้ชีทก่อน · ไม่เปลี่ยนค่าให้เอง
+    v1.14.4 ผู้ใช้: จำนวนชิ้นในชื่อต่างกัน = คนละชุดไอเทมจริง (104670 กล่องเหมันต์สีขาว 3 ชิ้น · 104672 … 10 ชิ้น
+            กดรับได้ 3 / 10 ชิ้น เลขไม่เหมือนกัน) → ⚠ เหลือง (รีมาร์ค) ไม่หยุด
+            ⛔ เฉพาะชื่อ + จำนวนชิ้น + ระยะเวลา เหมือนกันหมด แต่ fdItemNum คนละเลข"""
     def key(r):
         t = re.sub(r'\s+', '', str(r.get('raw') or r.get('name') or '')).lower()
         t = t.replace('(gift)', '').replace('gift', '').replace('(storage)', '').replace('storage', '')
         t = re.sub(r'\d+(?:ชิ้น|อัน)$', '', t)
         t = re.sub(r'\(\d+วัน\)$', '', t)
         return t
+
+    def pcs(r):
+        ms = re.findall(r'(\d+)\s*(?:ชิ้น|อัน)', str(r.get('raw') or r.get('name') or ''))
+        return ms[-1] if ms else ''
+
+    def look(r):
+        p, d = pcs(r), str(r.get('dur') or '')
+        return ' · '.join(x for x in ((p + ' ชิ้น') if p else '', (d + ' วัน') if d else 'ถาวร') if x)
     grp = {}
     for r in rows:
         k = key(r)
@@ -3415,11 +3427,24 @@ def master_name_clash_check(rows):
                 kinds.append(kk)
         if len(kinds) < 2:
             continue
+        sub = {}
         for r in rs:
-            oth = ', '.join(x for x in kinds if x != str(r.get('kind') or '').strip())
-            chk_add(r, chk_new('stop', 'ชื่อนี้ซ้ำกับ fdItemNum %s (แถวนี้ %s) — ชื่อเดียวกันแต่เลขไอเทมคนละเลข '
-                                       'น่าจะวางชื่อผิดแถวในชีท → เช็กชีทก่อน'
-                               % (oth, str(r.get('kind') or '').strip())))
+            sub.setdefault((pcs(r), str(r.get('dur') or '')), set()).add(str(r.get('kind') or '').strip())
+        for r in rs:
+            me = str(r.get('kind') or '').strip()
+            same = sorted(x for x in sub[(pcs(r), str(r.get('dur') or ''))] if x and x != me)
+            if same:
+                chk_add(r, chk_new('stop', 'ชื่อนี้ซ้ำกับ fdItemNum %s (แถวนี้ %s) — ชื่อเดียวกันแต่เลขไอเทมคนละเลข '
+                                           'น่าจะวางชื่อผิดแถวในชีท → เช็กชีทก่อน' % (', '.join(same), me)))
+                continue
+            oth = [x for x in rs if str(x.get('kind') or '').strip() not in ('', me)]
+            ol = []
+            for x in oth:
+                t = '%s (%s)' % (str(x.get('kind') or '').strip(), look(x))
+                if t not in ol:
+                    ol.append(t)
+            chk_add(r, chk_new('warn', 'ชื่อเดียวกับ fdItemNum %s — จำนวนชิ้น/ระยะเวลาต่างกัน (แถวนี้ %s) '
+                                       'คนละชุดไอเทม เลขต่างกันได้ · เช็กเลขให้ตรงจำนวน' % (', '.join(ol[:3]), look(r))))
 
 
 def master_dur_split_check(rows):
