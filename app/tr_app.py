@@ -3,6 +3,9 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.7: ✍ ใส่เลขลงชีท ในแท็บ ค้นหา / สร้าง Item / สร้าง Bundle (นอกออโต้) — กดแล้ววางลิงก์ Google Sheet · ค้นหา = Aztek Id ที่ค้นเจอ · สร้าง Item = Aztek Id ที่สร้าง · สร้าง Bundle = เลข Bundle · กติกาไม่ทับข้อมูลเดิมเหมือนตอนออโต้
+V1.14.6: 🚀 ออโต้ — หยุดให้ดูรายละเอียด Bundle ก่อนสร้างทุกครั้ง (ป้อปอัพชื่อ/ไอเทม/จำนวน/Tier · แก้แล้วกดไปต่อ) · ตอนพัก มีแถบ “▶ ไปต่อ” ลอยอยู่บนทุกแท็บ · ชื่อบันเดิลชีทแบบกล่อง ระยะเวลากิจกรรม/Start/End ใช้หัวข้อตาราง (WELCOME / JACKPOT CODE) แทน “ระยะเวลากิจกรรม”
+V1.14.5: ตรวจไอเทม — fdItemNum เดียวกันแต่ชื่อ/จำนวนชิ้นไม่ตรงกัน = ⛔ ครอบคลุมแถวที่ Amt / ระยะเวลา / Gift-Storage ต่างกันด้วย (เดิมจับได้แค่แถวที่ถูกตัดซ้ำ · ระยะเวลาต่าง = แค่ ⚠ · Amt ต่าง = ไม่เตือน)
 V1.14.4: ตรวจไอเทม — ชื่อเดียวกันแต่จำนวนชิ้น (หรือระยะเวลา) ในชื่อต่างกัน + fdItemNum คนละเลข = คนละชุดไอเทมจริง (กล่องเหมันต์สีขาว 3 ชิ้น 104670 · 10 ชิ้น 104672) → ⚠ เหลือง รีมาร์ค ไม่หยุด · ⛔ เฉพาะชื่อ+จำนวน+ระยะเวลาเหมือนกันหมดแต่เลขต่าง
 V1.14.3: ค้นหา / สร้าง Item — ชีทที่ไม่มีคอลัมน์ Itemmove: ชื่อลงท้าย (Storage) = แลกเปลี่ยนได้ · (Gift) = ไม่ได้ → fdItemNum เดียวกันแบบ Gift กับ Storage เป็นคนละไอเทม (ค้นหาแยก · สร้างแยก ติ๊ก/ไม่ติ๊กแลกเปลี่ยนได้) · ไอเทมแลกเปลี่ยนได้ต่อท้ายชื่อ (Storage) แทน (Gift)
 V1.14.2: สร้าง Item — ☁ ใส่รูปจาก Drive: ไอเทมสวมใส่ fdPosition 1–14 ค้นด้วยชื่อโฟลเดอร์ เช่น 13 accbooster + fdItemKind 2003 = all_accbooster_2003.png (เดิมค้น all_013_2003 เลยไม่เจอ) · ไม่เจอค่อยลองแบบเติม/ไม่เติม 0 และแบบเลข
@@ -3391,6 +3394,52 @@ def master_dup_check(rows, dups):
             break
     master_dur_split_check(rows)
     master_name_clash_check(rows)
+    master_kind_name_check(rows)      # v1.14.5 เลขเดียวกันแต่ชื่อ/จำนวนชิ้นไม่ตรง ข้าม Amt / ระยะเวลา / Gift-Storage
+
+
+def master_kind_name_check(rows):
+    """v1.14.5 ผู้ใช้: fdItemNum เดียวกันแต่ชื่อไม่เหมือนกัน = ผิด ⛔ เช่น
+         104670 กล่องเหมันต์สีขาว 3 ชิ้น  กับ  104670 กล่องเหมันต์สีขาว 10 ชิ้น
+         104670 กล่องเหมันต์สีขาว 3 ชิ้น  กับ  104670 กล่องผีหมาสีขาว 10 ชิ้น
+    แถวที่ตัดซ้ำทิ้ง master_dup_check เตือนอยู่แล้ว — ตัวนี้จับแถวที่เก็บไว้ทั้งคู่ (Amt / ระยะเวลา / Gift-Storage ต่างกัน)
+    เทียบชื่อโดยตัดเว้นวรรค · (Gift)/(Storage) · “N วัน” / ถาวร ออก · จำนวนชิ้นในชื่อต้องเท่ากัน
+    ยกเว้นชื่อเขียนจำนวนรวมตาม Amt (ชีทจริง: 119288 ถุงวัตถุดิบเพรสทิจี 5 ชิ้น Amt 5 · 1 ชิ้น Amt 1 = ชิ้นละ 1 เท่ากัน)"""
+    def split(r):
+        t = re.sub(r'\s+', '', str(r.get('raw') or r.get('name') or '')).lower()
+        t = re.sub(r'\(?(?:gift|storage)\)?', '', t)
+        t = re.sub(r'\(?\d+วัน\)?', '', t).replace('(ถาวร)', '').replace('ถาวร', '')
+        ms = list(re.finditer(r'(\d+)(?:ชิ้น|อัน)', t))
+        if not ms:
+            return t, None, None
+        m = ms[-1]
+        p = int(m.group(1))
+        try:
+            a = int(r.get('amt') or 1)
+        except Exception:
+            a = 1
+        return t[:m.start()] + '#' + t[m.end():], p, (p // a if a > 1 and p % a == 0 else p)
+
+    def same(x, y):
+        return x[0] == y[0] and (x[1] == y[1] or x[2] == y[2])
+    grp = {}
+    for r in rows:
+        k = str(r.get('kind') or '').strip()
+        if k:
+            grp.setdefault(k, []).append(r)
+    for k, rs in grp.items():
+        if len(rs) < 2:
+            continue
+        sp = [split(r) for r in rs]
+        for i, r in enumerate(rs):
+            oth = []
+            for j, o in enumerate(rs):
+                if j != i and not same(sp[i], sp[j]):
+                    t = str(o.get('raw') or o.get('name') or '').strip()[:40]
+                    if t not in oth:
+                        oth.append(t)
+            if oth:
+                chk_add(r, chk_new('stop', 'fdItemNum %s มีอีกแถวชื่อ “%s” (แถวนี้ “%s”) — เลขเดียวกันแต่ชื่อ/จำนวนชิ้นไม่ตรงกัน '
+                                           '→ แก้ในชีทก่อน' % (k, '” / “'.join(oth[:2]), str(r.get('raw') or '')[:40])))
 
 
 def master_name_clash_check(rows):
@@ -3782,6 +3831,42 @@ def col_index(letter):
     return n - 1
 
 
+_BOX_LBL = ('start', 'end', 'bundle', 'ระยะเวลากิจกรรม', 'ระยะเวลา', 'เริ่ม', 'สิ้นสุด', 'date', 'startdate', 'enddate')
+_BOX_DATE = re.compile(r'^\d{1,2}\s*[ก-๙]{1,4}\.?\s*[ก-๙]{0,3}\.?\s*(\d{2,4})?$|^\d{1,2}[.:]\d{2}\s*(น\.?)?$|'
+                       r'^\d{1,2}/\d{1,2}(/\d{2,4})?$')
+
+
+def bundle_box_title(rows, hr, bl, br):
+    """v1.14.6 ชีท Monthly Plan แบบ Item Code: เหนือหัวตารางเป็นกล่อง “ระยะเวลากิจกรรม | Start | End | Bundle”
+    แล้วหัวข้อรางวัลอยู่ทางขวาของกล่อง (WELCOME / JACKPOT CODE) — เดิมหยิบ “ระยะเวลากิจกรรม” มาเป็นชื่อบันเดิล
+    ใช้เฉพาะเมื่อเจอป้าย ระยะเวลากิจกรรม + Start + End เหนือหัวตาราง · ไม่เจอหัวข้อ = '' (ใช้กฎเดิมต่อ)"""
+    lab, rws, box = set(), [], False
+    for r in range(hr - 1, max(hr - 9, 0) - 1, -1):
+        row = rows[r] or []
+        ks = [_hkey(c) for c in row]
+        if any(k in ('fditemnum',) for k in ks):
+            break
+        rws.append(r)
+        lab.update(k for k in ks if k in ('start', 'end'))
+        if 'ระยะเวลากิจกรรม' in ks:
+            box = True
+            break
+    if lab != {'start', 'end'} or not box:      # ต้องเป็นกล่อง ระยะเวลากิจกรรม จริง (ชีท Check in Booster ไม่ใช้กฎนี้)
+        return ''
+    for r in rws:
+        row = rows[r] or []
+        for j in range(max(bl, 0), min(br + 1, len(row))):
+            v = row[j]
+            if not isinstance(v, str):
+                continue
+            t = clean_text(v)
+            if not t or src_int(t) is not None or _hkey(t) in _BOX_LBL or _BOX_DATE.match(t.strip()) \
+                    or t.lower() in _SRC_STOP:
+                continue
+            return re.sub(r'\s+', ' ', t.split('\n')[0]).strip()
+    return ''
+
+
 def parse_bundle_sheet(rows, sheet_name, force_col=None):
     """คืน (bundles, warnings) — แต่ละ bundle พร้อมเอาไปกรอกหน้าเว็บได้เลย
 
@@ -4049,6 +4134,8 @@ def parse_bundle_sheet(rows, sheet_name, force_col=None):
                 picks.append(clean_text(nz[0]))
             if picks:
                 name = picks[-1]
+        if not name:
+            name = bundle_box_title(rows, hr, bl, br) or None      # v1.14.6 กล่อง ระยะเวลากิจกรรม/Start/End + หัวข้อ (WELCOME)
         if not name:
             for r in range(hr - 1, max(hr - 4, 0) - 1, -1):
                 texts = [('' if c is None else str(c)).strip() for c in (rows[r] or [])]
@@ -29006,15 +29093,18 @@ def wb_bundle_spot(R, t, busy=()):
     return ('noplace', 'ไม่มีช่องว่างใต้ป้าย Bundle / บน / ล่างตาราง (ไม่ทับข้อมูลเดิม)')
 
 
-def wb_plan(rows_by_sheet, book, bundles):
+def wb_plan(rows_by_sheet, book, bundles, write_ids=True):
     """วางแผนว่าจะเขียนอะไรช่องไหน (ยังไม่เขียน) -> [{'sheet','r','c','val','what','st','cur','why','name'}]
     st: write = ช่องว่าง จะเขียน · have = มีเลขนี้อยู่แล้ว · clash = มีข้อมูลอื่นอยู่ (ไม่เขียน) · noplace = หาที่ไม่ได้
-    bundles: [{'name','id','sheet'(ชื่อสะอาด),'hr','items':[Aztek Id]}] ตามลำดับที่สร้าง"""
+    bundles: [{'name','id','sheet'(ชื่อสะอาด),'hr','items':[Aztek Id]}] ตามลำดับที่สร้าง
+    write_ids=False (v1.14.7 ปุ่มแท็บสร้าง Bundle): ใช้ book แค่จับคู่ตาราง ไม่เขียน Aztek Item Id"""
     plan = []
     cl = lambda s: clean_text(s) or str(s or '')
     by_clean = {cl(s): s for s in rows_by_sheet}
     for s, R in rows_by_sheet.items():
         P, rep = link_patch_rows(R, book)
+        if not write_ids:
+            rep = {'filled': [], 'mism': [], 'nocol': []}
         for f in rep['filled']:
             cur = wb_cell(R, f['r'], f['c'])
             plan.append({'sheet': s, 'r': f['r'], 'c': f['c'], 'val': str(f['id']), 'what': 'Aztek Item Id',
@@ -29314,7 +29404,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
                 before = wb_read(b, sheets)
                 if not before:
                     raise WbAbort('ไม่เจอชีทที่เลือกไว้ในไฟล์ล่าสุด (ชื่อชีทเปลี่ยน?)')
-                plan = wb_plan(before, book, bundles)
+                plan = wb_plan(before, book, bundles, ctx.get('ids', True))
                 res['plan'] = plan
                 q.put(('plan', plan))
                 while not ev.wait(0.3):
@@ -29325,7 +29415,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
                     return
                 b, _ = await gsheet_fetch(page, ctx['sid'], say)            # โหลดซ้ำ — ชีทเปลี่ยนระหว่างรอ = ไม่เขียน
                 before = wb_read(b, sheets)
-                if wb_sig(wb_plan(before, book, bundles)) != wb_sig(plan):
+                if wb_sig(wb_plan(before, book, bundles, ctx.get('ids', True))) != wb_sig(plan):
                     raise WbAbort('ชีทถูกแก้ระหว่างรอยืนยัน — ยังไม่ได้เขียนอะไร กดใส่เลขลงชีทใหม่อีกครั้ง')
                 await page.wait_for_selector(GS_NAMEBOX, timeout=60000)
                 todo = [e for e in plan if e['st'] == 'write']
@@ -29590,6 +29680,345 @@ def wb_install():
 
 
 wb_install()
+
+
+# ============================================================================
+#  [25] 🚀 ออโต้ — หยุดดู Bundle ก่อนสร้าง + แถบ ▶ ไปต่อ ลอยทุกแท็บ (v1.14.6) — ของใหม่ ห่อ AutoRun.bundle / auto_buttons
+#      ผู้ใช้: “ตอนกำลังสร้าง bundle ให้หยุดก่อน … เด้งป้อปอัพให้ดูชื่อบันเดิ้ล โอเคค่อยกดไปต่อ ไม่โอเคแก้ก่อน”
+#              “พอหยุดแล้ว ไม่เห็นมีปุ่มไปต่อ ในหน้านี้ถ้าแก้เสร็จจะออโต้ต่อยังไง” (ปุ่ม ▶ เดิมอยู่แค่แท็บค้นหา)
+#      ผู้ใช้เลือก: หยุดทุกครั้ง บังคับ
+# ============================================================================
+AUTO_BQ = {'n0': 0}
+
+
+def auto_bundle_text(bs):
+    """สรุปบันเดิลที่จะสร้าง (ชื่อ · ไอเทม · จำนวน · Tier · Id)"""
+    L = []
+    for i, b in enumerate(bs, 1):
+        L.append('%d) %s   (%d ไอเทม)' % (i, b.get('name') or '—', len(b.get('items') or [])))
+        for it in b.get('items') or []:
+            L.append('      · %s   ×%s   Tier %s   Id %s' % (str(it.get('disp') or '—')[:40], it.get('qty') or '1',
+                                                        it.get('tier') or '—', it.get('id') or '—'))
+        for rw in b.get('rewards') or []:
+            L.append('      ⭐ %s %s' % ('famepoint' if rw.get('type') == 'CREDIT' else 'exp', rw.get('qty')))
+    names = [b.get('name') for b in bs]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        L += ['', '⚠ ชื่อบันเดิลซ้ำกัน: %s — ถ้าต้องการให้ไม่ซ้ำ กด “แก้ก่อน” แล้วแก้ชื่อในแท็บสร้าง Bundle' % ', '.join(dup)]
+    return '\n'.join(L)
+
+
+def auto_bundle_review(run, bs):
+    """ป้อปอัพก่อนสร้าง Bundle -> 'go' (สร้างเลย) / 'edit' (ไปแก้ก่อน แล้วกด ▶ ไปต่อ)"""
+    app = run.app
+    top = tk.Toplevel(app.root)
+    top.title('🚀 ตรวจ Bundle ก่อนสร้าง')
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    top.geometry('820x560')
+    box = {'v': 'edit'}
+    tk.Label(top, text='🚀 ตรวจ Bundle ก่อนสร้าง — %d บันเดิล' % len(bs), bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 12, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    tk.Label(top, text='ดูชื่อบันเดิล / ไอเทม / จำนวน / Tier ให้ครบ · ถ้าต้องแก้ กด “แก้ก่อน” แล้วแก้ในแท็บสร้าง Bundle '
+                       'เสร็จแล้วกด ▶ ไปต่อ (แถบลอยด้านบน)', bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9),
+             wraplength=780, justify='left').pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', side='bottom', padx=16, pady=(6, 14))
+    tx = scrolledtext.ScrolledText(top, bg=C['input'], fg=C['fg'], font=('Segoe UI', 10), bd=0, wrap='word')
+    tx.pack(fill='both', expand=True, padx=16, pady=(6, 0))
+    tx.insert('1.0', auto_bundle_text(bs))
+    tx.config(state='disabled')
+
+    def pick(v):
+        box['v'] = v
+        top.destroy()
+    app._btn(bar, '▶  ถูกต้อง สร้าง Bundle เลย', lambda: pick('go'), primary=True).pack(side='right', ipadx=14, ipady=4)
+    app._btn(bar, '✎  แก้ก่อน (ไปแท็บสร้าง Bundle)', lambda: pick('edit')).pack(side='right', padx=(0, 8), ipadx=12, ipady=4)
+    top.protocol('WM_DELETE_WINDOW', lambda: pick('edit'))
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    top.wait_window()
+    return box['v']
+
+
+def auto_bundle_pause(run):
+    """หลังนำเข้า Bundle: พักบังคับ (ไม่ขึ้นกับติ๊กพักทุกขั้น) · ไปต่อ = กดสร้างจริง (ชื่อที่แก้แล้ว)"""
+    app = run.app
+    bs = [b for b in list(app.bq)[AUTO_BQ['n0']:] if b.get('use', True)]
+    run.pause_req = False
+    run.paused = True
+    run.resume_fn = (lambda: auto_bundle_go(run), 'สร้าง Bundle')
+    run.stage = 'paused'
+    run.log('พักไว้ก่อนสร้าง Bundle %d อัน — ตรวจชื่อ/ไอเทม แล้วกด ▶ ไปต่อ' % len(bs), 'WARN')
+    run.status('⏸ รอตรวจ Bundle ก่อนสร้าง — แก้เสร็จกด ▶ ไปต่อ', C['warn'])
+    auto_buttons(app, True, paused=True)
+    try:
+        app.nb.select(app.tab_bundle)
+    except Exception:
+        pass
+    if auto_bundle_review(run, bs) == 'go' and AUTO.get('run') is run and run.paused:
+        run.resume()
+    else:
+        run.log('แก้ในแท็บสร้าง Bundle ได้เลย — เสร็จแล้วกด ▶ ไปต่อ บนแถบลอยด้านบน', 'INFO')
+
+
+def auto_bundle_go(run):
+    app = run.app
+    run.stage = 'bundle'
+    n = len([b for b in list(app.bq)[AUTO_BQ['n0']:] if b.get('use', True)])
+    run.status('4/4 สร้าง Bundle %d อัน…' % n)
+    with auto_yes(app, ('ยืนยัน',)):
+        app.b_start()
+    if not app.b_running:
+        return run.end('ไม่ได้เริ่มสร้าง Bundle (ยกเลิกตอนตรวจก่อนเริ่ม) — บันเดิลอยู่ในแท็บสร้าง Bundle แล้ว', 'INFO')
+
+    def done():
+        return (not app.b_running) or (CHROME_HOLD.get('on') and CHROME_HOLD.get('what') == 'สร้าง Bundle')
+    run.wait(done, run.bundle_done, 800)
+
+
+def auto_bundle2(self):
+    """แทน AutoRun.bundle: นำเข้า Bundle (เหมือนเดิม) → พักให้ตรวจ → ไปต่อค่อยสร้าง"""
+    app = self.app
+    self.stage = 'bundle_dlg'
+    self.status('4/4 อ่าน Bundle จากชีท…')
+    n0 = len(app.bq)
+    g = globals()
+    dup0 = g['link_dup_step']
+    g['link_dup_step'] = lambda a: True          # เลือกตัวที่ค้นหาเจอหลายตัวไว้แล้วหลังค้นหา (ไม่ถามซ้ำ)
+    try:
+        link_send(app, 'bundle', 'search')
+    finally:
+        g['link_dup_step'] = dup0
+    if len(app.bq) <= n0:
+        return self.end('ไม่ได้นำเข้า Bundle (กดยกเลิกที่หน้านำเข้า หรือไม่เจอบันเดิล)', 'WARN')
+    AUTO_BQ['n0'] = n0
+    auto_bundle_pause(self)
+
+
+# ---- แถบลอย ⏸ พักอยู่ · ▶ ไปต่อ (เห็นทุกแท็บ) ----
+def auto_float_show(app):
+    run = AUTO.get('run')
+    nxt = run.resume_fn[1] if run is not None and run.resume_fn else ''
+    f = getattr(app, '_auto_float', None)
+    try:
+        if f is not None and f.winfo_exists():
+            f._lbl.config(text='⏸ ออโต้พักอยู่ — ขั้นถัดไป: %s' % (nxt or '—'))
+            f.deiconify()
+            f.lift()
+            return f
+    except Exception:
+        pass
+    f = tk.Toplevel(app.root)
+    f.title('ออโต้พักอยู่')
+    f.configure(bg=C['card'])
+    f.transient(app.root)
+    try:
+        f.attributes('-topmost', True)
+    except Exception:
+        pass
+    f.resizable(False, False)
+    f._lbl = tk.Label(f, text='⏸ ออโต้พักอยู่ — ขั้นถัดไป: %s' % (nxt or '—'), bg=C['card'], fg=C['warn'],
+                      font=('Segoe UI', 10, 'bold'))
+    f._lbl.pack(side='left', padx=(14, 10), pady=8)
+    app._btn(f, '▶  ไปต่อ', lambda: auto_resume(app), primary=True).pack(side='left', padx=(0, 6), pady=8, ipadx=10, ipady=2)
+    app._btn(f, '■  หยุดออโต้', lambda: auto_stop(app)).pack(side='left', padx=(0, 12), pady=8, ipadx=8, ipady=2)
+    f.protocol('WM_DELETE_WINDOW', lambda: None)               # ปิดไม่ได้ — ต้องกดไปต่อ / หยุด
+    try:
+        app.root.update_idletasks()
+        x = app.root.winfo_rootx() + max(0, (app.root.winfo_width() - f.winfo_reqwidth()) // 2)
+        y = app.root.winfo_rooty() + 70
+        f.geometry('+%d+%d' % (x, y))
+    except Exception:
+        pass
+    app._auto_float = f
+    return f
+
+
+def auto_float_hide(app):
+    f = getattr(app, '_auto_float', None)
+    try:
+        if f is not None and f.winfo_exists():
+            f.destroy()
+    except Exception:
+        pass
+    app._auto_float = None
+
+
+def auto_pause2_install():
+    global auto_buttons, _ap2_btn0
+    if getattr(AutoRun, '_ap2', False):
+        return
+    AutoRun.bundle = auto_bundle2
+    AutoRun._ap2 = True
+    _ap2_btn0 = auto_buttons
+
+    def btns(app, running, paused=False):
+        r = _ap2_btn0(app, running, paused=paused)
+        try:
+            if running and paused:
+                auto_float_show(app)
+            else:
+                auto_float_hide(app)
+        except Exception:
+            pass
+        return r
+    auto_buttons = btns
+
+
+auto_pause2_install()
+
+
+# ============================================================================
+#  [26] ✍ ใส่เลขลงชีท ในแท็บ ค้นหา / สร้าง Item / สร้าง Bundle (v1.14.7) — ของใหม่ ใช้ตัวเขียนของ [24] (กติกาไม่ทับข้อมูลเดิมเหมือนกัน)
+#      ผู้ใช้เลือก: กดปุ่มแล้วถามลิงก์ Google Sheet (ใส่ลิงก์ล่าสุดไว้ให้) · เขียนเฉพาะของแท็บนั้น
+#        ค้นหา = Aztek Item Id ที่ค้นเจอ · สร้าง Item = Aztek Item Id ที่เพิ่งสร้าง · สร้าง Bundle = เลข Bundle
+#      ชีทที่เขียน = ชีทที่เลือกตอนนำเข้าในแท็บนั้น (ชื่อเดียวกันในชีทออนไลน์) · ไม่เจอแถวที่ตรง = ไม่เขียน
+# ============================================================================
+WB_TAB = {'search': ('ค้นหา', 'Aztek Item Id ที่ค้นเจอ'), 'create': ('สร้าง Item', 'Aztek Item Id ที่สร้าง'),
+          'bundle': ('สร้าง Bundle', 'เลข Bundle')}
+
+
+def wb_tab_data(app, kind):
+    """ของที่จะเขียนของแท็บนั้น -> (ไฟล์/ชีทต้นทาง, book, bundles)"""
+    src = (LINK.get('src') or {}).get(kind) if kind != 'create' else link_src_for('create')
+    book_all = link_items_book(app)[0]
+    if kind == 'search':
+        book = {k: v for k, v in book_all.items() if v.get('src') == 'ค้นหา'}
+        return src, book, []
+    if kind == 'create':
+        book = {k: v for k, v in book_all.items() if v.get('src') == 'สร้าง Item'}
+        return src, book, []
+    return src, book_all, wb_bundles(app, (src or {}).get('path'), 0)   # book ไว้จับคู่ตารางเท่านั้น (ไม่เขียน Id)
+
+
+def wb_tab_ask(app, kind, src, n):
+    """ถามลิงก์ Google Sheet (ใส่ลิงก์ล่าสุดไว้ให้) -> sid หรือ None"""
+    prefs = getattr(app, 'prefs', None)
+    if prefs is None:
+        prefs = app.prefs = {}
+    nm, what = WB_TAB[kind]
+    top = tk.Toplevel(app.root)
+    top.title('✍ ใส่เลขลงชีท — ' + nm)
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    box = {'v': None}
+    tk.Label(top, text='✍ ใส่ %s ลงชีท Google (%d รายการ)' % (what, n), bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    sh = ', '.join(clean_text(s) or str(s) for s in (src.get('sheets') or []))
+    tk.Label(top, text='ชีทที่จะเขียน (ตามที่เลือกตอนนำเข้า): %s\nไฟล์ที่นำเข้า: %s\n'
+                       'วางลิงก์ Google Sheet ตัวเดียวกับไฟล์นี้ — เขียนเฉพาะช่องว่าง ไม่ทับข้อมูลเดิม · ก่อนเขียนจะสรุปให้ดูอีกครั้ง'
+             % (sh or '—', os.path.basename(src.get('path') or '')), bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9),
+             justify='left').pack(anchor='w', padx=16)
+    e = app._entry(top, width=70)
+    e.insert(0, prefs.get('wb_tab_url') or prefs.get(AUTO_PREF) or '')
+    e.pack(fill='x', padx=16, pady=8, ipady=3)
+    err = tk.Label(top, text='', bg=C['bg'], fg=C['err'], font=('Segoe UI', 9))
+    err.pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', padx=16, pady=(4, 14))
+
+    def ok():
+        sid = gsheet_id(e.get())
+        if not sid:
+            return err.config(text='ลิงก์ไม่ใช่ Google Sheet (ต้องเป็น docs.google.com/spreadsheets/d/…)')
+        prefs['wb_tab_url'] = e.get().strip()
+        try:
+            save_prefs(prefs)
+        except Exception:
+            pass
+        box['v'] = sid
+        top.destroy()
+    app._btn(bar, 'ต่อไป (โหลดชีทมาวางแผน)', ok, primary=True).pack(side='right', ipadx=12, ipady=3)
+    app._btn(bar, 'ยกเลิก', top.destroy).pack(side='right', padx=(0, 8), ipadx=10, ipady=3)
+    e.bind('<Return>', lambda ev: ok())
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    e.focus_set()
+    top.wait_window()
+    return box['v']
+
+
+def wb_go(app, ctx, book, bundles, on_done=None):
+    """เหมือน wb_start แต่รับของที่จะเขียนมาเอง (ปุ่มในแต่ละแท็บ)"""
+    if WB.get('busy'):
+        return messagebox.showinfo('ใส่เลขลงชีท', 'กำลังใส่เลขลงชีทอยู่')
+    WB.update(cancel=False, busy=True)
+    app.c_running = True
+    q, ev, box = queue.Queue(), threading.Event(), {}
+    app.log('✍ ใส่เลขลงชีท: Aztek Item Id %d ตัว · เลข Bundle %d อัน — โหลดชีทล่าสุดมาวางแผนก่อน'
+            % (len(book) if ctx.get('ids', True) else 0, len(bundles)), 'STEP')
+    threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True).start()
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+
+
+def wb_tab_click(app, kind):
+    nm, what = WB_TAB[kind]
+    if AUTO.get('run') is not None:
+        return messagebox.showinfo('ใส่เลขลงชีท', 'ออโต้กำลังทำงานอยู่ — รอให้จบก่อน')
+    if chrome_held_ask(app, lambda: wb_tab_click(app, kind)):
+        return
+    if app.running or app.c_running or getattr(app, 'b_running', False) or getattr(app, 'w_running', False):
+        return messagebox.showinfo('กำลังทำงาน', 'มีงานอื่นใช้ Chrome อยู่ — รอให้เสร็จก่อนนะ')
+    src, book, bundles = wb_tab_data(app, kind)
+    if not src or not src.get('path') or not src.get('sheets'):
+        return messagebox.showinfo('ใส่เลขลงชีท', 'ยังไม่ได้นำเข้าไฟล์ชีทในแท็บ%s — นำเข้าไฟล์ก่อน แล้วค่อยกดใส่เลข' % nm)
+    n = len(bundles) if kind == 'bundle' else len(book)
+    if not n:
+        return messagebox.showinfo('ใส่เลขลงชีท', 'ยังไม่มี%sให้ใส่ — %s' % (what, {
+            'search': 'ค้นหาก่อน (ตัวที่เจอหลายตัวต้องเลือกก่อน)', 'create': 'สร้าง Item ให้ได้เลขก่อน',
+            'bundle': 'สร้าง Bundle ให้ได้เลขก่อน (บันเดิลที่นำเข้าจากไฟล์นี้)'}[kind]))
+    sid = wb_tab_ask(app, kind, src, n)
+    if not sid:
+        return
+    app.log('✍ ใส่เลขลงชีท (แท็บ%s): %s %d รายการ · ชีท %s' % (nm, what, n, ', '.join(clean_text(s) or str(s) for s in src['sheets'])), 'STEP')
+    wb_go(app, {'sid': sid, 'path': src['path'], 'sheets': list(src['sheets']), 'made0': 0, 'ids': kind != 'bundle'}, book, bundles)
+
+
+def wb_tab_ui(app):
+    """วางปุ่ม ✍ ใส่เลขลงชีท ข้างปุ่ม “ส่งไป…” ของแต่ละแท็บ (หาจากข้อความ ไม่ยึดตำแหน่ง)"""
+    out = {}
+    for kind, tab, text, side in (('search', app.tab_search, '📦  ส่งไปสร้าง Bundle ›', 'right'),
+                                  ('create', app.tab_create, '📦  ส่งไปสร้าง Bundle ›', 'left'),
+                                  ('bundle', app.tab_bundle, '📤  ส่งไป… ▾', 'left')):
+        b = link_find_btn(tab, text)
+        if b is None:
+            try:
+                app.log('วางปุ่ม ✍ ใส่เลขลงชีท (%s) ไม่ได้ — หาปุ่มเดิมไม่เจอ' % kind, 'WARN')
+            except Exception:
+                pass
+            continue
+        w = app._btn(b.master, '✍  ใส่เลขลงชีท', lambda k=kind: wb_tab_click(app, k))
+        w.pack(side=side, padx=6 if side == 'right' else (6, 0), ipadx=8, ipady=2)
+        out[kind] = w
+    app._wb_tab = out
+    return out
+
+
+def wb_tab_install():
+    if getattr(App._build_ui, '_wbtab', False):
+        return
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            wb_tab_ui(self)
+        except Exception as ex:
+            try:
+                self.log('วางปุ่ม ✍ ใส่เลขลงชีท ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return r
+    build._wbtab = True
+    App._build_ui = build
+
+
+wb_tab_install()
 
 
 if __name__ == '__main__':
