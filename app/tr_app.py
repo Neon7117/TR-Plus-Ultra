@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.9: 🛍 สร้าง Product — ปุ่ม “🗑 ล้างประวัติ” ข้าง ↺ รีเซ็ตเวลาเริ่มขาย (เลือกแถว = ลบที่เลือก · ไม่เลือก = ลบทั้งหมด · ถามก่อน · ตัวที่ยังเป็นเวลาเทสเตือนชัด)
 V1.14.8: แก้ ✍ ใส่เลขลงชีท — เปิดตามลิงก์ที่วาง (แท็บตรง gid) · หาแท็บจริงเจอแม้ชื่อมี [ ] หรือยาวเกิน 31 ตัว (เดิมหาไม่เจอ) · เช็คโฟกัสก่อนพิมพ์ทุกครั้ง · หยุดกลางทางไม่ค้าง Chrome · ป้อปอัพลอยบนสุด · Log ลงไฟล์ logs/ + จับอาการค้าง
 V1.14.7: ✍ ใส่เลขลงชีท ในแท็บ ค้นหา / สร้าง Item / สร้าง Bundle (นอกออโต้) — กดแล้ววางลิงก์ Google Sheet · ค้นหา = Aztek Id ที่ค้นเจอ · สร้าง Item = Aztek Id ที่สร้าง · สร้าง Bundle = เลข Bundle · กติกาไม่ทับข้อมูลเดิมเหมือนตอนออโต้
 V1.14.6: 🚀 ออโต้ — หยุดให้ดูรายละเอียด Bundle ก่อนสร้างทุกครั้ง (ป้อปอัพชื่อ/ไอเทม/จำนวน/Tier · แก้แล้วกดไปต่อ) · ตอนพัก มีแถบ “▶ ไปต่อ” ลอยอยู่บนทุกแท็บ · ชื่อบันเดิลชีทแบบกล่อง ระยะเวลากิจกรรม/Start/End ใช้หัวข้อตาราง (WELCOME / JACKPOT CODE) แทน “ระยะเวลากิจกรรม”
@@ -30240,6 +30241,66 @@ def logf_install():
 
 
 logf_install()
+
+
+# ============================================================================
+#  [28] 🗑 ล้างประวัติ “Product ที่สร้างแล้ว” ในแท็บสร้าง Product (v1.14.9) — ของใหม่ ห่อ ShopTab._build ไม่แก้ของเดิม
+#      เลือกแถวไว้ = ลบเฉพาะที่เลือก · ไม่เลือก = ลบทั้งหมด · ถามก่อนทุกครั้ง
+#      มีตัวที่ยังเป็นเวลาเทส (ยังไม่ ↺ รีเซ็ต) = เตือนชัด ค่าเริ่มต้นของปุ่มคือ “ไม่”
+#      ลบแค่ประวัติในเครื่อง — Product บนเว็บ และรายการในคิวทางซ้าย ไม่โดนแตะ
+# ============================================================================
+def shop_clear_made(tab):
+    if tab._busy():
+        return messagebox.showinfo('ล้างประวัติ', 'กำลังทำงานอยู่ — รอให้เสร็จก่อนนะ')
+    made = list(tab.st.get('made') or [])
+    sel = [tab._mmap[i] for i in tab.tree_made.selection() if i in tab._mmap]
+    ms = sel or made
+    if not ms:
+        return messagebox.showinfo('ล้างประวัติ', 'ยังไม่มีประวัติ Product ที่สร้างแล้ว')
+    pend = [m for m in ms if tab._need_reset(m)]
+    msg = 'ลบประวัติ “Product ที่สร้างแล้ว” %s %d แถว?\n(Product บนเว็บไม่โดนลบ · รายการในคิวทางซ้ายไม่โดนลบ)' % (
+        'เฉพาะที่เลือก' if sel else 'ทั้งหมด', len(ms))
+    if pend:
+        msg += ('\n\n⚠  ในนี้มี %d ตัวที่ยังเป็นเวลาเทส ยังไม่ได้ ↺ รีเซ็ตเวลาเริ่มขาย:\n   %s\n'
+                'ลบแล้วจะกดรีเซ็ตจากเครื่องมือไม่ได้ — ต้องไปแก้เวลาบนเว็บเอง'
+                % (len(pend), ', '.join(clean_text(m.get('name')) or '-' for m in pend[:6])
+                   + (' …' if len(pend) > 6 else '')))
+    if not messagebox.askyesno('ล้างประวัติ', msg, icon='warning' if pend else 'question',
+                               default='no' if pend else 'yes', parent=tab.app.root):
+        return
+    gone = {id(m) for m in ms}
+    tab.st['made'] = [m for m in made if id(m) not in gone]
+    tab._save()
+    tab._refresh_made()
+    tab.app.log('สร้าง Product: ล้างประวัติ Product ที่สร้างแล้ว %d แถว (%s) · เหลือ %d' % (
+        len(ms), 'ที่เลือก' if sel else 'ทั้งหมด', len(tab.st['made'])), 'OK')
+
+
+def shop_clear_install():
+    if getattr(ShopTab._build, '_clr', False):
+        return
+    b0 = ShopTab._build
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            h2 = self.btn_reset.master                      # แถวปุ่มเดิมเต็มแล้ว (ฝั่งขวาแคบ) -> แถวใหม่ใต้แถวนั้น
+            h3 = tk.Frame(h2.master, bg=C['bg'])
+            h3.pack(fill='x', padx=(8, 14), pady=(2, 2), after=h2)
+            self.btn_clear_made = self.app._btn(h3, '🗑  ล้างประวัติ (เลือกแถว = ลบที่เลือก · ไม่เลือก = ทั้งหมด)',
+                                                lambda: shop_clear_made(self))
+            self.btn_clear_made.pack(side='left', ipadx=6, ipady=2)
+        except Exception as ex:
+            try:
+                self.app.log('วางปุ่ม 🗑 ล้างประวัติ (สร้าง Product) ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return r
+    build._clr = True
+    ShopTab._build = build
+
+
+shop_clear_install()
 
 
 if __name__ == '__main__':
