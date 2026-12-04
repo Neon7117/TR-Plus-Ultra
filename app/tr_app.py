@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.14.8: แก้ ✍ ใส่เลขลงชีท — เปิดตามลิงก์ที่วาง (แท็บตรง gid) · หาแท็บจริงเจอแม้ชื่อมี [ ] หรือยาวเกิน 31 ตัว (เดิมหาไม่เจอ) · เช็คโฟกัสก่อนพิมพ์ทุกครั้ง · หยุดกลางทางไม่ค้าง Chrome · ป้อปอัพลอยบนสุด · Log ลงไฟล์ logs/ + จับอาการค้าง
 V1.14.7: ✍ ใส่เลขลงชีท ในแท็บ ค้นหา / สร้าง Item / สร้าง Bundle (นอกออโต้) — กดแล้ววางลิงก์ Google Sheet · ค้นหา = Aztek Id ที่ค้นเจอ · สร้าง Item = Aztek Id ที่สร้าง · สร้าง Bundle = เลข Bundle · กติกาไม่ทับข้อมูลเดิมเหมือนตอนออโต้
 V1.14.6: 🚀 ออโต้ — หยุดให้ดูรายละเอียด Bundle ก่อนสร้างทุกครั้ง (ป้อปอัพชื่อ/ไอเทม/จำนวน/Tier · แก้แล้วกดไปต่อ) · ตอนพัก มีแถบ “▶ ไปต่อ” ลอยอยู่บนทุกแท็บ · ชื่อบันเดิลชีทแบบกล่อง ระยะเวลากิจกรรม/Start/End ใช้หัวข้อตาราง (WELCOME / JACKPOT CODE) แทน “ระยะเวลากิจกรรม”
 V1.14.5: ตรวจไอเทม — fdItemNum เดียวกันแต่ชื่อ/จำนวนชิ้นไม่ตรงกัน = ⛔ ครอบคลุมแถวที่ Amt / ระยะเวลา / Gift-Storage ต่างกันด้วย (เดิมจับได้แค่แถวที่ถูกตัดซ้ำ · ระยะเวลาต่าง = แค่ ⚠ · Amt ต่าง = ไม่เตือน)
@@ -28992,6 +28993,38 @@ JS_GS_STATE = r"""() => {
 }"""
 JS_GS_TABS = r"""() => Array.from(document.querySelectorAll('.docs-sheet-tab')).map(
   t => { const n = t.querySelector('.docs-sheet-tab-name'); return n ? n.innerText : ''; })"""
+# v1.14.8: แท็บทั้งหมด + ซ่อนอยู่ไหม + แท็บที่เปิดอยู่ (แท็บที่ซ่อนยังอยู่ในหน้าแต่ display:none)
+JS_GS_TABS2 = r"""() => Array.from(document.querySelectorAll('.docs-sheet-tab')).map(t => {
+  const n = t.querySelector('.docs-sheet-tab-name');
+  return {n: n ? n.innerText : '', vis: t.offsetParent !== null, act: t.classList.contains('docs-sheet-active-tab')}; })"""
+JS_GS_TAB_SHOW = r"""(i) => { const t = document.querySelectorAll('.docs-sheet-tab')[i];
+  if (t) t.scrollIntoView({block: 'nearest', inline: 'center'}); return !!t; }"""
+JS_GS_NB_FOCUS = r"""() => { const a = document.activeElement;
+  return !!a && (a.id === 't-name-box' || (a.classList && a.classList.contains('waffle-name-box'))); }"""
+GS_XL_BAD = re.compile(r'[\[\]:*?/\\]')
+
+
+def gs_xl_name(n):
+    """ชื่อแท็บตามที่ไฟล์ .xlsx (ส่งออกจาก Google) ตั้งให้: ตัด [ ] : * ? / \\ ออก + ยาวไม่เกิน 31 (นับแบบ Excel: อีโมจิ = 2)
+    เช่น “[💰] Web Shop 12.12.26(ฮารัง)” -> “💰 Web Shop 12.12.26(ฮารัง)”"""
+    out, u = '', 0
+    for ch in GS_XL_BAD.sub('', str(n or '')):
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if u + w > 31:
+            break
+        out += ch
+        u += w
+    return out
+
+
+def gs_tab_find(names, sheet):
+    """ชื่อชีทจากไฟล์ .xlsx -> ลำดับแท็บในหน้า Google Sheets ที่ตรง (ตรงเป๊ะก่อน แล้วค่อยเทียบแบบชื่อที่ .xlsx ตั้ง)"""
+    cl = lambda x: re.sub(r'\s+', ' ', str(x or '')).strip()
+    want = cl(sheet)
+    hit = [i for i, n in enumerate(names or []) if cl(n) == want]
+    if not hit:
+        hit = [i for i, n in enumerate(names or []) if cl(gs_xl_name(n)) == want]
+    return hit
 
 
 class WbAbort(Exception):
@@ -29251,6 +29284,7 @@ def wb_ask(app, plan):
     top.title('✍ ใส่เลขลงชีท')
     top.configure(bg=C['bg'])
     top.transient(app.root)
+    dlg_front(top)
     top.geometry('900x600')
     box = {'v': 'cancel'}
     tk.Label(top, text='✍ ใส่เลขลงชีท Google — ตรวจก่อนเขียน', bg=C['bg'], fg=C['fg'],
@@ -29277,6 +29311,7 @@ def wb_ask(app, plan):
         top.grab_set()
     except Exception:
         pass
+    dlg_front(top)
     top.wait_window()
     return box['v']
 
@@ -29287,28 +29322,59 @@ async def gs_state(page):
 
 
 async def gs_tab(page, sheet):
-    """ไปแท็บชีท — คลิกแท็บตามชื่อ (ไม่เจอแท็บ = ใช้ช่องชื่อเซลล์ 'ชีท'!A1)"""
-    cl = lambda s: re.sub(r'\s+', ' ', clean_text(s) or str(s or '')).strip()
-    st = await gs_state(page)
-    if st.get('tab') is not None and cl(st['tab']) == cl(sheet):
+    """ไปแท็บชีท (v1.14.8) — หาแท็บจริงจากชื่อในไฟล์ .xlsx (ชื่อจริงอาจมี [ ] / ยาวเกิน 31 ตัว)
+    ไม่เจอ/เจอหลายแท็บ/แท็บซ่อน = WbAbort ทันที (ไม่พิมพ์อะไรลงหน้าชีทเลย) · เจอ = คลิกแท็บ (สำรอง: ช่องชื่อเซลล์ 'ชื่อจริง'!A1)"""
+    nm = clean_text(sheet) or str(sheet)
+    tabs = await page.evaluate(JS_GS_TABS2) or []
+    names = [t.get('n') or '' for t in tabs]
+    hit = gs_tab_find(names, sheet)
+    if not hit:
+        raise WbAbort('ไม่เจอแท็บ “%s” ในหน้า Google Sheets ที่เปิด (มี %d แท็บ) — ยังไม่ได้พิมพ์อะไรลงชีท · '
+                      'เช็คว่าลิงก์เป็นไฟล์เดียวกับที่นำเข้า' % (nm, len(names)))
+    if len(hit) > 1:
+        raise WbAbort('เจอแท็บที่ชื่อตรงกับ “%s” %d แท็บ — ไม่รู้ว่าแท็บไหน เลยไม่เขียน' % (nm, len(hit)))
+    i = hit[0]
+    real = names[i]
+    if tabs[i].get('act'):
         return True
-    names = await page.evaluate(JS_GS_TABS)
-    idx = [i for i, n in enumerate(names or []) if cl(n) == cl(sheet)]
-    if len(idx) == 1:
-        await page.locator('.docs-sheet-tab').nth(idx[0]).click()
-    else:
-        await gs_namebox(page, "'%s'!A1" % str(sheet).replace("'", "''"))
-    await page.wait_for_timeout(700)
-    st = await gs_state(page)
-    return st.get('tab') is not None and cl(st['tab']) == cl(sheet)
+    if not tabs[i].get('vis'):
+        raise WbAbort('แท็บ “%s” ถูกซ่อนอยู่ในชีท — ไม่เขียนลงชีทที่ซ่อน' % (clean_text(real) or real))
+
+    async def on():
+        for _ in range(16):
+            await page.wait_for_timeout(300)
+            st = await gs_state(page)
+            if st.get('tab') is not None and st['tab'].strip() == real.strip():
+                return True
+        return False
+    try:
+        await page.keyboard.press('Escape')
+        await page.evaluate(JS_GS_TAB_SHOW, i)
+        await page.locator('.docs-sheet-tab').nth(i).click(timeout=8000)
+        if await on():
+            return True
+    except WbAbort:
+        raise
+    except Exception:
+        pass
+    await gs_namebox(page, "'%s'!A1" % real.replace("'", "''"))
+    return await on()
 
 
 async def gs_namebox(page, ref):
+    """พิมพ์ในช่องชื่อเซลล์ — เช็คก่อนว่าช่องชื่อเซลล์ได้โฟกัสจริง (ไม่งั้นจะพิมพ์ลงเซลล์) · ไม่ได้ = WbAbort"""
     await page.keyboard.press('Escape')
     nb = page.locator(GS_NAMEBOX).first
-    await nb.click()
+    try:
+        await nb.click(timeout=8000)
+    except Exception:
+        raise WbAbort('หาช่องชื่อเซลล์ (มุมซ้ายบนของ Google Sheets) ไม่เจอ / กดไม่ได้')
+    if not await page.evaluate(JS_GS_NB_FOCUS):
+        raise WbAbort('กดช่องชื่อเซลล์แล้วโฟกัสไม่เข้า — หยุดก่อนกันพิมพ์ผิดช่อง')
     await page.keyboard.press('Control+A')
     await page.keyboard.type(ref)
+    if not await page.evaluate(JS_GS_NB_FOCUS):
+        raise WbAbort('ช่องชื่อเซลล์หลุดโฟกัสระหว่างพิมพ์ — หยุดก่อนกันพิมพ์ผิดช่อง')
     await page.keyboard.press('Enter')
     await page.wait_for_timeout(450)
 
@@ -29383,6 +29449,29 @@ def wb_bundles(app, path, made0=0):
     return out
 
 
+def wb_edit_url(ctx):
+    """ลิงก์ที่จะเปิดหน้าแก้ชีท: ลิงก์ที่ผู้ใช้วาง (มี gid = เปิดแท็บนั้นเลย) ถ้าเป็นไฟล์เดียวกัน ไม่งั้นลิงก์หน้าแก้ไขปกติ"""
+    u = str(ctx.get('url') or '').strip()
+    if u.startswith('https://docs.google.com/') and gsheet_id(u) == ctx.get('sid'):
+        return u
+    return GSHEET_EDIT % ctx['sid']
+
+
+async def gs_open(page, url, say, wait_login=300):
+    """เปิดหน้า Google Sheets (เหมือน drive_open แต่ไม่ดึงทั้งหน้ามาเป็นข้อความ — หน้าชีทใหญ่มาก)"""
+    await page.goto(url, wait_until='domcontentloaded', timeout=60000)
+    t0, told = time.time(), False
+    while 'accounts.google.com' in (page.url or '') or 'ServiceLogin' in (page.url or ''):
+        if not told:
+            told = True
+            say('🔐 ล็อกอินบัญชี Google (บัญชีที่แก้ไขชีทนี้ได้) ในหน้าต่าง Chrome ที่เปิดขึ้นมา — ล็อกอินเสร็จจะทำต่อเอง')
+        if time.time() - t0 > wait_login:
+            raise DriveNeedLogin('รอล็อกอินเกิน %d นาที' % (wait_login // 60))
+        await page.wait_for_timeout(1500)
+    if told:
+        await page.goto(url, wait_until='domcontentloaded', timeout=60000)
+
+
 def wb_thread(app, ctx, book, bundles, q, ev, box):
     res = {'err': '', 'written': [], 'busy': [], 'bad': [], 'other': [], 'plan': [], 'cancel': False}
     sheets = list(ctx.get('sheets') or [])
@@ -29399,7 +29488,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
             hold = False
             try:
                 say('✍ เปิดชีทใน Chrome ของเครื่องมือ…')
-                await drive_open(page, GSHEET_EDIT % ctx['sid'], lambda t: say(t.replace('เข้าโฟลเดอร์รูปได้', 'แก้ไขชีทนี้ได้')))
+                await gs_open(page, wb_edit_url(ctx), lambda t: say(t.replace('เข้าโฟลเดอร์รูปได้', 'แก้ไขชีทนี้ได้')))
                 b, _ = await gsheet_fetch(page, ctx['sid'], say)
                 before = wb_read(b, sheets)
                 if not before:
@@ -29419,7 +29508,6 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
                     raise WbAbort('ชีทถูกแก้ระหว่างรอยืนยัน — ยังไม่ได้เขียนอะไร กดใส่เลขลงชีทใหม่อีกครั้ง')
                 await page.wait_for_selector(GS_NAMEBOX, timeout=60000)
                 todo = [e for e in plan if e['st'] == 'write']
-                hold = True
                 for k, e in enumerate(todo, 1):
                     if WB['cancel']:
                         res['cancel'] = True
@@ -29429,6 +29517,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
                     r = await gs_write(page, e['sheet'], a1, e['val'])
                     if r == 'ok':
                         res['written'].append(e)
+                        hold = True                                         # เขียนจริงแล้ว = เปิดหน้าชีทค้างไว้ให้ตรวจ
                         say('   ✍ %s = %s  (%s)' % (wb_where(e), e['val'], e['what']))
                     else:
                         res['busy'].append((e, r[1]))
@@ -29450,6 +29539,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
             except Exception as ex:
                 res['err'] = str(ex)[:200]
                 hold = hold or bool(res['written'])
+                log_trace('ใส่เลขลงชีท')
             finally:
                 app.c_running = False
                 res['_sent'] = True
@@ -29540,7 +29630,7 @@ def wb_done(app, res, on_done):
             msg += '\n\nหยุดกลางทาง: %s' % res['err']
         if W and not res['err']:
             msg += '\n\nหน้าชีทเปิดค้างไว้ให้ตรวจ — ดูเสร็จปิดหน้าต่าง Chrome ได้เลย'
-        (messagebox.showinfo if not (B or X or res['err']) else messagebox.showwarning)('ใส่เลขลงชีท', msg)
+        (messagebox.showinfo if not (B or X or res['err']) else messagebox.showwarning)('ใส่เลขลงชีท', msg, parent=app.root)
     if on_done:
         on_done(res)
 
@@ -29591,7 +29681,8 @@ def wb_auto(run):
             return run.end('สร้างครบแล้ว แต่ใส่เลขลงชีทมีปัญหา — %s' % (res['err'] or 'ตรวจหลังเขียนไม่ตรง (ดู Log)'), 'WARN', popup=False)
         run.end('เสร็จครบ — สร้าง Item %d · สร้าง Bundle %d · %s' % (
             run._wb_ni, run._wb_nb, tail), 'OK')
-    wb_start(app, {'sid': run.sid, 'path': run.path, 'sheets': list(run.sheets), 'made0': run.bund0}, fin)
+    wb_start(app, {'sid': run.sid, 'url': getattr(run, 'url', ''), 'path': run.path, 'sheets': list(run.sheets),
+                   'made0': run.bund0}, fin)
 
 
 def wb_install():
@@ -29904,6 +29995,7 @@ def wb_tab_ask(app, kind, src, n):
     top.title('✍ ใส่เลขลงชีท — ' + nm)
     top.configure(bg=C['bg'])
     top.transient(app.root)
+    dlg_front(top)
     box = {'v': None}
     tk.Label(top, text='✍ ใส่ %s ลงชีท Google (%d รายการ)' % (what, n), bg=C['bg'], fg=C['fg'],
              font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
@@ -29930,6 +30022,7 @@ def wb_tab_ask(app, kind, src, n):
         except Exception:
             pass
         box['v'] = sid
+        box['url'] = e.get().strip()
         top.destroy()
     app._btn(bar, 'ต่อไป (โหลดชีทมาวางแผน)', ok, primary=True).pack(side='right', ipadx=12, ipady=3)
     app._btn(bar, 'ยกเลิก', top.destroy).pack(side='right', padx=(0, 8), ipadx=10, ipady=3)
@@ -29939,8 +30032,9 @@ def wb_tab_ask(app, kind, src, n):
     except Exception:
         pass
     e.focus_set()
+    dlg_front(top)
     top.wait_window()
-    return box['v']
+    return (box['v'], box.get('url', '')) if box['v'] else None
 
 
 def wb_go(app, ctx, book, bundles, on_done=None):
@@ -29972,11 +30066,13 @@ def wb_tab_click(app, kind):
         return messagebox.showinfo('ใส่เลขลงชีท', 'ยังไม่มี%sให้ใส่ — %s' % (what, {
             'search': 'ค้นหาก่อน (ตัวที่เจอหลายตัวต้องเลือกก่อน)', 'create': 'สร้าง Item ให้ได้เลขก่อน',
             'bundle': 'สร้าง Bundle ให้ได้เลขก่อน (บันเดิลที่นำเข้าจากไฟล์นี้)'}[kind]))
-    sid = wb_tab_ask(app, kind, src, n)
-    if not sid:
+    got = wb_tab_ask(app, kind, src, n)
+    if not got:
         return
+    sid, url = got
     app.log('✍ ใส่เลขลงชีท (แท็บ%s): %s %d รายการ · ชีท %s' % (nm, what, n, ', '.join(clean_text(s) or str(s) for s in src['sheets'])), 'STEP')
-    wb_go(app, {'sid': sid, 'path': src['path'], 'sheets': list(src['sheets']), 'made0': 0, 'ids': kind != 'bundle'}, book, bundles)
+    wb_go(app, {'sid': sid, 'url': url, 'path': src['path'], 'sheets': list(src['sheets']), 'made0': 0,
+                'ids': kind != 'bundle'}, book, bundles)
 
 
 def wb_tab_ui(app):
@@ -30019,6 +30115,131 @@ def wb_tab_install():
 
 
 wb_tab_install()
+
+
+# ============================================================================
+#  [27] บันทึก Log ลงไฟล์ + จับอาการค้าง + ป้อปอัพไม่จมหลังหน้าต่างอื่น (v1.14.8) — ของใหม่ ไม่เปลี่ยนการทำงานเดิม
+#      · ทุกบรรทัดในช่อง Log เขียนลงไฟล์ด้วย: <โฟลเดอร์ข้อมูล>/logs/app_YYYY-MM-DD.log (เก็บ 14 วันล่าสุด)
+#        โปรแกรมค้าง/ถูก End task ก็ยังเปิดดูย้อนหลังได้
+#      · หน้าต่างหลักไม่ตอบสนองเกิน 20 วิ = เขียนว่าแต่ละเธรดค้างอยู่ตรงไหนลง logs/hang_*.txt (ไว้หาสาเหตุ)
+#      · ป้อปอัพที่ล็อกหน้าจอหลัก (ใส่เลขลงชีท) ลอยไว้บนสุดตอนเปิด ไม่จมหลัง Chrome จนดูเหมือนโปรแกรมค้าง
+# ============================================================================
+import sys                                     # noqa: E402
+LOGF_DIR = os.path.join(DATA_DIR, 'logs')
+LOGF = {'lock': threading.Lock(), 'beat': 0.0, 'dumped': False, 'on': False}
+LOGF_KEEP, HANG_SEC, HANG_KEEP = 14, 20, 20
+
+
+def _logf_prune(prefix, keep):
+    try:
+        fs = sorted(f for f in os.listdir(LOGF_DIR) if f.startswith(prefix))
+        for f in fs[:-keep]:
+            os.remove(os.path.join(LOGF_DIR, f))
+    except Exception:
+        pass
+
+
+def log_file_write(text):
+    """ต่อท้ายไฟล์ Log ของวันนี้ — พังก็เงียบ (ห้ามทำให้งานหลักสะดุด)"""
+    try:
+        with LOGF['lock']:
+            os.makedirs(LOGF_DIR, exist_ok=True)
+            fn = os.path.join(LOGF_DIR, 'app_%s.log' % datetime.now().strftime('%Y-%m-%d'))
+            new = not os.path.exists(fn)
+            with open(fn, 'a', encoding='utf-8') as f:
+                f.write(text if text.endswith('\n') else text + '\n')
+            if new:
+                _logf_prune('app_', LOGF_KEEP)
+    except Exception:
+        pass
+
+
+def log_trace(what):
+    """เขียน traceback ของ error ล่าสุดลงไฟล์ Log (ไว้ดูสาเหตุละเอียด)"""
+    log_file_write('[%s] [TRACE] %s\n%s' % (datetime.now().strftime('%H:%M:%S'), what, traceback.format_exc()))
+
+
+def hang_dump(sec):
+    """หน้าต่างหลักไม่ตอบ -> เขียนว่าแต่ละเธรดค้างอยู่บรรทัดไหน"""
+    try:
+        names = {t.ident: t.name for t in threading.enumerate()}
+        out = ['TR Plus Ultra %s — หน้าต่างหลักไม่ตอบสนอง %d วินาที (%s)\n' % (
+            APP_VERSION, sec, datetime.now().strftime('%Y-%m-%d %H:%M:%S'))]
+        for tid, fr in sys._current_frames().items():
+            out.append('\n--- เธรด %s (%s) ---\n' % (names.get(tid, '?'), tid))
+            out.extend(traceback.format_stack(fr))
+        os.makedirs(LOGF_DIR, exist_ok=True)
+        fn = os.path.join(LOGF_DIR, 'hang_%s.txt' % datetime.now().strftime('%Y%m%d_%H%M%S'))
+        with open(fn, 'w', encoding='utf-8') as f:
+            f.write(''.join(out))
+        _logf_prune('hang_', HANG_KEEP)
+        log_file_write('[%s] [HANG] หน้าต่างหลักไม่ตอบสนอง %d วิ — บันทึกไว้ที่ %s'
+                       % (datetime.now().strftime('%H:%M:%S'), sec, os.path.basename(fn)))
+    except Exception:
+        pass
+
+
+def hang_watch():
+    while True:
+        time.sleep(2)
+        try:
+            gap = time.time() - LOGF['beat']
+            if gap > HANG_SEC and not LOGF['dumped']:
+                LOGF['dumped'] = True
+                hang_dump(int(gap))
+            elif gap < 3 and LOGF['dumped']:
+                LOGF['dumped'] = False
+                log_file_write('[%s] [HANG] หน้าต่างหลักกลับมาตอบสนองแล้ว' % datetime.now().strftime('%H:%M:%S'))
+        except Exception:
+            pass
+
+
+def hang_beat(app):
+    LOGF['beat'] = time.time()
+    try:
+        app.root.after(1000, lambda: hang_beat(app))
+    except Exception:
+        pass
+
+
+def dlg_front(top):
+    """ป้อปอัพที่ล็อกหน้าจอหลัก: ลอยบนสุดตอนเปิด + ดึงโฟกัส (กันจมหลัง Chrome แล้วดูเหมือนโปรแกรมค้าง)"""
+    try:
+        top.lift()
+        top.attributes('-topmost', True)
+        top.after(250, lambda: (top.lift(), top.focus_force()))
+    except Exception:
+        pass
+
+
+def logf_install():
+    if getattr(App.log, '_logf', False):
+        return
+    log0 = App.log
+
+    def log(self, msg, kind='INFO', *a, **k):
+        log_file_write('[%s] [%s] %s' % (datetime.now().strftime('%H:%M:%S'), kind, msg))
+        return log0(self, msg, kind, *a, **k)
+    log._logf = True
+    App.log = log
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            log_file_write('\n===== %s เปิด TR Plus Ultra %s =====' % (datetime.now().strftime('%Y-%m-%d %H:%M:%S'), APP_VERSION))
+            hang_beat(self)
+            if not LOGF['on']:
+                LOGF['on'] = True
+                threading.Thread(target=hang_watch, name='hang-watch', daemon=True).start()
+        except Exception:
+            pass
+        return r
+    build._logf = True
+    App._build_ui = build
+
+
+logf_install()
 
 
 if __name__ == '__main__':
