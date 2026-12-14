@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.0: 🎟 WR Master — เงื่อนไขการรับ (โค้ดผู้เล่นใหม่): ชีทมีหัว “เงื่อนไขการรับ(Conditions)” + Date = กด + เพิ่มเงื่อนไข → เลือกเงื่อนไข → เวลาเริ่ม (วันในชีท 00:00:00) → บันทึก → ตรวจก่อนสร้าง · ปุ่ม 🔗 วางลิงก์ชีท (ไม่ต้องโหลดไฟล์เอง)
 V1.15.0: ✍ ใส่เลขลงชีท ไม่หยุดเองแล้ว — รอหน้าชีทไปถึงช่องจริงก่อนอ่าน (เดิมอ่านเร็วไปได้ค่าช่องถัดไป) · อ่านกลับช้า = ทำต่อแล้วตรวจจากไฟล์ตอนจบ · ช่องผสาน = ข้ามช่องนั้น · สะดุด = โหลดชีทใหม่ทำต่อเอง 2 รอบ · ยังหยุด = ถาม “ทำต่อ?”
 V1.14.9: 🛍 สร้าง Product — ปุ่ม “🗑 ล้างประวัติ” ข้าง ↺ รีเซ็ตเวลาเริ่มขาย (เลือกแถว = ลบที่เลือก · ไม่เลือก = ลบทั้งหมด · ถามก่อน · ตัวที่ยังเป็นเวลาเทสเตือนชัด)
 V1.14.8: แก้ ✍ ใส่เลขลงชีท — เปิดตามลิงก์ที่วาง (แท็บตรง gid) · หาแท็บจริงเจอแม้ชื่อมี [ ] หรือยาวเกิน 31 ตัว (เดิมหาไม่เจอ) · เช็คโฟกัสก่อนพิมพ์ทุกครั้ง · หยุดกลางทางไม่ค้าง Chrome · ป้อปอัพลอยบนสุด · Log ลงไฟล์ logs/ + จับอาการค้าง
@@ -8430,6 +8431,9 @@ class App:
             await T('code_list', 'right', d['code'], 'รายการ Code')
         if not await self._w_bundle(page, d.get('bundle')):
             bad.append('Bundle')
+        if d.get('conds') or d.get('cond_err'):            # v1.16.0 เงื่อนไขการรับ (โค้ดผู้เล่นใหม่) — ชีทไม่มี = ไม่แตะ
+            if not await self._w_conds(page, d):
+                bad.append('เงื่อนไขการรับ')
 
         # ---------- อ่านกลับทั้งใบอีกรอบ (กันช่องหนึ่งไปทับอีกช่อง) ----------
         for lbl, side, want, what in texts:
@@ -8454,6 +8458,9 @@ class App:
                 self.log('   ! ตรวจรอบสุดท้าย: Bundle บนเว็บเป็น “%s”' % (now or 'ยังไม่เลือก'),
                          'WARN')
                 bad.append('Bundle')
+        if d.get('conds') and 'เงื่อนไขการรับ' not in bad:     # v1.16.0 ตรวจเงื่อนไขซ้ำก่อนกดสร้าง
+            if not await self._w_conds_ok(page, d['conds'], final=True):
+                bad.append('เงื่อนไขการรับ')
         # ---------- WR Master: ชื่อ Bundle ต้องเป็นของโค้ดนี้ ไม่งั้นไม่สร้าง ----------
         if 'Bundle' not in bad:
             mis = await self._w_bundle_name_guard(page, d)
@@ -30445,6 +30452,571 @@ def shop_clear_install():
 
 
 shop_clear_install()
+
+
+# ============================================================================
+#  [29] WR Master — เงื่อนไขการรับ (Conditions) “โค้ดผู้เล่นใหม่” + นำเข้าจากลิงก์ Google Sheet (v1.16.0)
+#      ผู้ใช้ (คลิป ใส่เงื่อนไขเพิ่มเติม_WR.mp4): ในบล็อก CODE มีหัว “เงื่อนไขการรับ(Conditions)” + “Date”
+#        แถวถัดไป = ชื่อเงื่อนไข (เช่น Create Game Account After or Equal) + วันที่ (9-Dec-2026)
+#      หน้าเว็บ: ใต้ Bundle → “+ เพิ่มเงื่อนไข” → เลือกเงื่อนไข → เวลาเริ่ม = วันในชีท 00:00:00 → กด “บันทึก” (ไม่กด = ไม่บันทึก)
+#        → เห็นการ์ดเงื่อนไข + วันที่ตรง ถึงนับว่าใส่แล้ว · ตรวจซ้ำรอบสุดท้ายก่อนกดสร้าง · ไม่ตรง = ไม่สร้าง
+#      ชีทไม่มีเงื่อนไข = ทำเหมือนเดิมทุกอย่าง · เงื่อนไขแบบช่วงเวลา (Between) / ชื่อไม่รู้จัก / ไม่มีวันที่ = ⛔ ไม่สร้าง
+#      ปุ่ม “🔗 วางลิงก์ชีท” ข้างปุ่มนำเข้าไฟล์ — โหลดชีทด้วย Chrome ของเครื่องมือ แล้วเข้าหน้านำเข้าเดิม (เลือกชีทเหมือนเดิม)
+# ============================================================================
+WR_COND_TYPES = ('Create Account After or Equal', 'Create Account Before or Equal', 'Create Account Between',
+                 'Create Game Account After or Equal', 'Create Game Account Before or Equal',
+                 'Last Logged In After or Equal', 'Last Logged In Before or Equal',
+                 'Logged In Between', 'No Logged In Between')
+WR_COND_ONE = tuple(t for t in WR_COND_TYPES if 'between' not in t.lower())     # ใช้วันเดียว = ทำให้ได้
+WR_COND_TIME = '00:00:00'                     # ผู้ใช้สั่ง: เวลาเริ่มของเงื่อนไข = 00:00:00
+WR_COND_COL = ('cond', 'เงื่อนไขการรับ', 190)
+WR_LINK_PREF = 'wr_sheet_url'
+
+
+def wr_cond_norm(s):
+    return re.sub(r'\s+', ' ', clean_text(s) or str(s or '')).strip().lower()
+
+
+def wr_cond_date(v):
+    """วันที่ของเงื่อนไข: datetime / 9-Dec-2026 / 9 Dec 2026 / 2026-12-09 / 9/12/2026 -> (ปี, เดือน, วัน)"""
+    ymd = wr_date(v)
+    if ymd:
+        return ymd
+    s = clean_text(v)
+    m = re.match(r'^(\d{1,2})[\s\-/]+([A-Za-z]{3,9})[\s\-/,]+(\d{4})$', s)
+    if m:
+        k = m.group(2)[:3].lower()
+        mo = next((i + 1 for i, x in enumerate(_WR_MONTH) if x.lower() == k), 0)
+        if mo:
+            return (int(m.group(3)), mo, int(m.group(1)))
+    return None
+
+
+def wr_cond_hdr(t):
+    t = re.sub(r'\s+', '', clean_text(t)).lower()
+    return t.startswith('เงื่อนไขการรับ') or t in ('conditions', 'condition', 'conditions:')
+
+
+def wr_conds(rows, r0, end_r):
+    """เงื่อนไขการรับในบล็อก CODE (แถว r0 ถึงก่อน end_r) -> (conds, errs)
+    conds = [{'type': ชื่อบนเว็บเป๊ะ, 'date': 'YYYY-MM-DD 00:00:00', 'raw': ข้อความในชีท}]"""
+    conds, errs = [], []
+    for r in range(r0, min(r0 + 7, end_r)):
+        cells = list(rows[r] or [])
+        jc = next((j for j, c in enumerate(cells) if wr_cond_hdr(c)), None)
+        if jc is None:
+            continue
+        jd = next((j for j in range(jc + 1, len(cells))
+                   if re.sub(r'\s+', '', clean_text(cells[j])).lower() in ('date', 'วันที่', 'วัน')), None)
+        for rr in range(r + 1, min(r + 8, end_r)):
+            row = list(rows[rr] or [])
+            raw = clean_text(row[jc]) if jc < len(row) else ''
+            if not raw:
+                break
+            if 'fditemnum' in ' '.join(clean_text(x).lower() for x in row):
+                break
+            typ = next((t for t in WR_COND_TYPES if wr_cond_norm(t) == wr_cond_norm(raw)), '')
+            dv = row[jd] if jd is not None and jd < len(row) else (row[jc + 1] if jc + 1 < len(row) else None)
+            ymd = wr_cond_date(dv)
+            c = {'type': typ, 'raw': raw,
+                 'date': ('%04d-%02d-%02d %s' % (ymd[0], ymd[1], ymd[2], WR_COND_TIME)) if ymd else ''}
+            if not typ:
+                errs.append('เงื่อนไข “%s” ไม่ตรงกับตัวเลือกบนเว็บ' % raw[:40])
+            elif typ not in WR_COND_ONE:
+                errs.append('เงื่อนไข “%s” เป็นแบบช่วงเวลา — เครื่องมือยังไม่รองรับ' % typ)
+            if not ymd:
+                errs.append('เงื่อนไข “%s” ไม่มีวันที่ (คอลัมน์ Date)' % raw[:40])
+            conds.append(c)
+        break
+    return conds, errs
+
+
+_parse_code_sheet0 = parse_code_sheet
+
+
+def parse_code_sheet_v116(rows, sheet_name):
+    """ตัวเดิม + เงื่อนไขการรับของแต่ละ CODE (บล็อกแบ่งตามป้าย CODE แบบเดียวกับตัวเดิม)"""
+    out, warns = _parse_code_sheet0(rows, sheet_name)
+    starts = []
+    for i, row in enumerate(rows):
+        for j, c in enumerate(row or []):
+            if clean_text(c).lower() == 'code':
+                starts.append(i)
+                break
+    for d in out:
+        r0 = int(d.get('row') or 0) - 1
+        if r0 not in starts:
+            continue
+        k = starts.index(r0)
+        end_r = starts[k + 1] if k + 1 < len(starts) else len(rows)
+        conds, errs = wr_conds(rows, r0, end_r)
+        if conds:
+            d['conds'] = conds
+        if errs:
+            d['cond_err'] = errs
+            for e in errs:
+                warns.append('%s "%s": %s -> ไม่สร้างจนกว่าจะแก้' % (d.get('sheet') or sheet_name, d.get('code'), e))
+    return out, warns
+
+
+parse_code_sheet = parse_code_sheet_v116
+
+
+def wr_cond_text(d):
+    """ช่อง “เงื่อนไขการรับ” ในตารางคิว"""
+    cs = d.get('conds') or []
+    if not cs:
+        return '⛔ ' + '; '.join(d['cond_err']) if d.get('cond_err') else '—'
+    out = []
+    for c in cs:
+        dt = wr_parse_dt(c.get('date'))
+        out.append('%s %s' % (c.get('type') or c.get('raw') or '?',
+                              ('%s %s' % (wr_name_date(dt[:3]), c['date'][11:])) if dt else '⚠ ไม่มีวันที่'))
+    return ('⛔ ' if d.get('cond_err') else '') + ' · '.join(out)
+
+
+def wr_cond_checks(d):
+    return [chk_new('stop', e) for e in (d.get('cond_err') or [])]
+
+
+_wr_precheck0 = wr_precheck
+
+
+def wr_precheck_v116(d, now=None):
+    return _wr_precheck0(d, now) + wr_cond_checks(d)
+
+
+wr_precheck = wr_precheck_v116
+_wr_cell0 = wr_cell
+
+
+def wr_cell_v116(d, col, i=0):
+    if col == 'cond':
+        return wr_cond_text(d)
+    return _wr_cell0(d, col, i)
+
+
+wr_cell = wr_cell_v116
+
+# ---- หน้าเว็บ: ส่วน “เงื่อนไขการรับ (Conditions)” ใต้ Bundle ----
+JS_WR_COND = r"""(args) => {
+  const act = args[0], arg = args[1], TYPES = (args[2] || []).map(x => x.toLowerCase());
+  const vis = el => { if (!el) return false; const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const T = el => norm(el.innerText || el.textContent);
+  let head = null, n;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+  while ((n = w.nextNode())) {
+    const t = norm(n.textContent);
+    if (t.indexOf('เงื่อนไขการรับ') === 0 && n.parentElement && vis(n.parentElement)) { head = n.parentElement; break; }
+  }
+  if (!head) return act === 'state' ? JSON.stringify({sec: false}) : 'nosec';
+  const isAdd = b => /เพิ่มเงื่อนไข/.test(T(b));
+  const isSave = b => T(b) === 'บันทึก';
+  const isCancel = b => T(b) === 'ยกเลิก';
+  let sec = null, el = head;
+  for (let i = 0; i < 6 && el && el !== document.body; i++) {
+    const bs = [...el.querySelectorAll('button')].filter(vis);
+    if (bs.some(isAdd) || bs.some(isSave)) { sec = el; break; }
+    el = el.parentElement;
+  }
+  if (!sec) return act === 'state' ? JSON.stringify({sec: false, why: 'nobox'}) : 'nobox';
+  const btns = [...sec.querySelectorAll('button')].filter(vis);
+  const save = btns.find(isSave) || null;
+  const SELQ = 'select,[role=combobox],button[aria-haspopup=listbox]';
+  let panel = null;
+  if (save) {
+    let p = save.parentElement;
+    for (let i = 0; i < 6 && p && p !== sec.parentElement; i++) {
+      if (p.querySelector(SELQ)) { panel = p; break; }
+      p = p.parentElement;
+    }
+  }
+  const add = btns.find(isAdd) || null;
+  const DRX = /\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/;
+  const txtv = c => T(c) + ' ' + [...c.querySelectorAll('input')].map(i => i.value || '').join(' ');
+  const cards = [];
+  const tw = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, null, false);
+  while ((n = tw.nextNode())) {
+    const t = norm(n.textContent), pe = n.parentElement;
+    if (!pe || !vis(pe) || (panel && panel.contains(pe))) continue;
+    if (pe.closest('select,option,[role=listbox],[role=option]')) continue;
+    if (TYPES.indexOf(t.toLowerCase()) < 0) continue;
+    let c = pe, date = '';
+    for (let i = 0; i < 6 && c && c !== sec; i++) {
+      const m = txtv(c).match(DRX);
+      if (m) { date = m[0]; break; }
+      c = c.parentElement;
+    }
+    cards.push({t: t, date: date});
+  }
+  const sels = panel ? [...panel.querySelectorAll(SELQ)] : [];
+  const sel = sels.find(e => vis(e) && e.tagName !== 'SELECT') || sels.find(vis) || sels[0] || null;   // Radix: ปุ่มก่อน select ที่ซ่อน
+  const selText = s => s.tagName === 'SELECT' ? (s.selectedIndex >= 0 ? norm(s.options[s.selectedIndex].text) : '') : T(s);
+  const trig = () => {
+    if (!panel) return null;
+    const c = [...panel.querySelectorAll('button,input,[role=button],[aria-haspopup=dialog]')].filter(vis)
+      .filter(e => !e.matches(SELQ) && !(sel && sel.contains(e)) && !isSave(e) && !isCancel(e));
+    return c.find(e => /เลือกวัน/.test(T(e) + (e.placeholder || '') + (e.value || '')) || DRX.test(T(e) + ' ' + (e.value || '')))
+      || c.find(e => e.getAttribute('aria-haspopup') === 'dialog') || null;
+  };
+  document.querySelectorAll('[data-trwc]').forEach(e => e.removeAttribute('data-trwc'));
+  if (act === 'state')
+    return JSON.stringify({sec: true, panel: !!panel, add: !!add, cards: cards,
+                           sel: sel ? selText(sel) : null, save_dis: save ? !!save.disabled : null});
+  if (act === 'add') { if (!add) return 'none'; add.setAttribute('data-trwc', 'add'); return 'ok'; }
+  if (act === 'sel') {
+    if (!sel) return 'nosel';
+    sel.setAttribute('data-trwc', 'sel');
+    return 'ok|' + (sel.tagName === 'SELECT' ? 'SELECT' : 'COMBO') + '|' + selText(sel);
+  }
+  if (act === 'optval') {
+    if (!sel || sel.tagName !== 'SELECT') return 'nosel';
+    const o = [...sel.options].find(o => norm(o.text).toLowerCase() === String(arg).toLowerCase());
+    return o ? 'ok|' + o.value : 'noopt|' + [...sel.options].map(o => norm(o.text)).join(' / ');
+  }
+  if (act === 'opt') {
+    const os = [...document.querySelectorAll('[role=option],[role=listbox] li,[cmdk-item]')].filter(vis);
+    const o = os.find(e => T(e).toLowerCase() === String(arg).toLowerCase());
+    if (!o) return 'none';
+    o.setAttribute('data-trwc', 'opt'); return 'ok';
+  }
+  if (act === 'trig') {
+    const t = trig(); if (!t) return 'notrig';
+    t.setAttribute('data-trwc', 'trig'); return 'ok|' + norm(T(t) + ' ' + (t.value || ''));
+  }
+  if (act === 'save') { if (!save) return 'nosave'; save.setAttribute('data-trwc', 'save'); return 'ok|' + (save.disabled ? 1 : 0); }
+  if (act === 'cancel') {
+    const b = panel ? [...panel.querySelectorAll('button')].filter(vis).find(isCancel) : null;
+    if (!b) return 'none'; b.setAttribute('data-trwc', 'cancel'); return 'ok';
+  }
+  return 'bad act';
+}"""
+
+
+async def _wc(self, page, act, arg=''):
+    try:
+        r = await page.evaluate(JS_WR_COND, [act, arg, list(WR_COND_TYPES)])
+    except Exception as ex:
+        return {'sec': False, 'why': str(ex)[:80]} if act == 'state' else 'error: %s' % str(ex)[:80]
+    if act == 'state':
+        try:
+            return json.loads(r)
+        except Exception:
+            return {'sec': False}
+    return str(r)
+
+
+async def _w_cond_cancel(self, page):
+    if (await self._wc(page, 'cancel')) == 'ok':
+        try:
+            await page.locator('[data-trwc="cancel"]').first.click(timeout=3000)
+        except Exception:
+            pass
+
+
+async def _w_cond_date(self, page, when, what):
+    """เวลาเริ่มของเงื่อนไข — ปฏิทินแบบเดียวกับเวลาเริ่ม/สิ้นสุด (ใช้ตัวเลือกวัน/เวลาเดิม) แล้วอ่านที่ช่องแสดง"""
+    dt = wr_parse_dt(when)
+    y, m, d, h, mi, se = dt
+    r = await self._wc(page, 'trig')
+    if not r.startswith('ok'):
+        return 'ไม่เจอช่อง “เวลาเริ่ม” ของเงื่อนไข (%s)' % r
+    if wr_dt_shown_ok(r.split('|', 1)[1], dt):
+        return ''
+    try:
+        await page.locator('[data-trwc="trig"]').first.click(timeout=5000)
+    except Exception:
+        return 'กดช่อง “เวลาเริ่ม” ไม่ได้'
+    opened = False
+    for _ in range(15):
+        await page.wait_for_timeout(200)
+        if (await self._w_cal(page, 'cap', y)).startswith('ok'):
+            opened = True
+            break
+    if not opened:
+        return 'กดช่องแล้วไม่เจอปฏิทินเด้งขึ้นมา'
+    if not await self._w_cal_month(page, y, m - 1):
+        await self._w_cal_close(page)
+        return 'เลื่อนปฏิทินไป %s %d ไม่ได้' % (_WR_MONTH[m - 1], y)
+    r = await self._w_cal(page, 'day', y, m - 1, d)
+    if r != 'ok':
+        await self._w_cal_close(page)
+        return r
+    try:
+        await page.locator('[data-trw-day="1"]').first.click(timeout=4000)
+    except Exception:
+        await self._w_cal_close(page)
+        return 'คลิกวันที่ %d ไม่ได้' % d
+    await page.wait_for_timeout(250)
+    if (await self._w_cal(page, 'cap', y)).startswith('ok'):
+        why = await self._w_cal_time(page, h, mi, se)
+        if why:
+            await self._w_cal_close(page)
+            return why
+    await self._w_cal_close(page)
+    await page.wait_for_timeout(200)
+    r = await self._wc(page, 'trig')
+    shown = r.split('|', 1)[1] if r.startswith('ok') else ''
+    if not wr_dt_shown_ok(shown, dt):
+        return 'เลือกแล้วแต่ช่องขึ้น “%s” ไม่ตรงกับ %s' % (shown[:40] or 'ว่าง', when)
+    self.log('   · %s เวลาเริ่ม = %s  (ช่องบนเว็บขึ้น “%s”)' % (what, when, shown[:40]), 'INFO')
+    return ''
+
+
+async def _w_cond_one(self, page, c, i):
+    what = 'เงื่อนไข %d' % i
+    want = c['type']
+    st = await self._wc(page, 'state')
+    n0 = len(st.get('cards') or [])
+    if not st.get('panel'):
+        if (await self._wc(page, 'add')) != 'ok':
+            return 'ไม่เจอปุ่ม “+ เพิ่มเงื่อนไข”'
+        try:
+            await page.locator('[data-trwc="add"]').first.click(timeout=5000)
+        except Exception:
+            return 'กดปุ่ม “+ เพิ่มเงื่อนไข” ไม่ได้'
+        for _ in range(15):
+            await page.wait_for_timeout(200)
+            st = await self._wc(page, 'state')
+            if st.get('panel'):
+                break
+        if not st.get('panel'):
+            return 'กด “+ เพิ่มเงื่อนไข” แล้วไม่เจอช่องเลือกเงื่อนไข'
+    # ---- เลือกเงื่อนไข ----
+    r = await self._wc(page, 'sel')
+    if not r.startswith('ok|'):
+        return 'ไม่เจอดรอปดาวน์ “เงื่อนไข” (%s)' % r
+    kind = r.split('|')[1]
+    if wr_cond_norm(r.split('|', 2)[2]) != wr_cond_norm(want):
+        if kind == 'SELECT':
+            o = await self._wc(page, 'optval', want)
+            if not o.startswith('ok|'):
+                return 'ในดรอปดาวน์ไม่มี “%s” (มี: %s)' % (want, o.split('|', 1)[-1][:160])
+            await self._wc(page, 'sel')
+            try:
+                await page.locator('[data-trwc="sel"]').first.select_option(value=o.split('|', 1)[1], timeout=4000)
+            except Exception:
+                return 'เลือก “%s” ไม่ได้' % want
+        else:
+            try:
+                await page.locator('[data-trwc="sel"]').first.click(timeout=4000)
+            except Exception:
+                return 'กดเปิดดรอปดาวน์ “เงื่อนไข” ไม่ได้'
+            ok = False
+            for _ in range(10):
+                await page.wait_for_timeout(150)
+                if (await self._wc(page, 'opt', want)) == 'ok':
+                    ok = True
+                    break
+            if not ok:
+                await page.keyboard.press('Escape')
+                return 'รายการเงื่อนไขไม่มี “%s”' % want
+            try:
+                await page.locator('[data-trwc="opt"]').first.click(timeout=4000)
+            except Exception:
+                return 'คลิก “%s” ไม่ได้' % want
+        await page.wait_for_timeout(250)
+        r = await self._wc(page, 'sel')
+        if not r.startswith('ok|') or wr_cond_norm(r.split('|', 2)[2]) != wr_cond_norm(want):
+            return 'เลือกแล้วแต่ช่องเงื่อนไขเป็น “%s”' % (r.split('|', 2)[-1] if r.startswith('ok|') else r)
+    self.log('   · %s = %s' % (what, want), 'INFO')
+    # ---- เวลาเริ่ม ----
+    why = await self._w_cond_date(page, c['date'], what)
+    if why:
+        return why
+    # ---- บันทึก (สำคัญ: ไม่กด = เงื่อนไขไม่ถูกบันทึก) ----
+    r = await self._wc(page, 'save')
+    if not r.startswith('ok|'):
+        return 'ไม่เจอปุ่ม “บันทึก” ของเงื่อนไข'
+    if r.endswith('|1'):
+        return 'ปุ่ม “บันทึก” ของเงื่อนไขยังกดไม่ได้ (ช่องยังไม่ครบ?)'
+    try:
+        await page.locator('[data-trwc="save"]').first.click(timeout=4000)
+    except Exception:
+        return 'กดปุ่ม “บันทึก” ของเงื่อนไขไม่ได้'
+    for _ in range(15):
+        await page.wait_for_timeout(200)
+        st = await self._wc(page, 'state')
+        if not st.get('panel') and len(st.get('cards') or []) > n0:
+            break
+    cards = st.get('cards') or []
+    if st.get('panel') or len(cards) <= n0:
+        return 'กด “บันทึก” แล้วเงื่อนไขยังไม่ขึ้นเป็นรายการ'
+    cd = cards[-1]
+    if wr_cond_norm(cd.get('t')) != wr_cond_norm(want) or not wr_dt_shown_ok(cd.get('date'), wr_parse_dt(c['date'])):
+        return 'บันทึกแล้วแต่รายการขึ้น “%s %s”' % (cd.get('t'), cd.get('date'))
+    self.log('   · %s บันทึกแล้ว: %s · %s' % (what, cd.get('t'), cd.get('date')), 'INFO')
+    return ''
+
+
+async def _w_conds(self, page, d):
+    """ใส่เงื่อนไขการรับทั้งหมดของโค้ดนี้ -> True/False (False = ไม่สร้าง)"""
+    if d.get('cond_err'):
+        for e in d['cond_err']:
+            self.log('   ⛔ %s — ไม่สร้างตัวนี้ (แก้ในชีทแล้วนำเข้าใหม่)' % e, 'ERR')
+        return False
+    conds = d.get('conds') or []
+    st = await self._wc(page, 'state')
+    if not st.get('sec'):
+        self.log('   ! ไม่เจอหัวข้อ “เงื่อนไขการรับ (Conditions)” บนหน้าเว็บ', 'WARN')
+        return False
+    if st.get('cards'):
+        self.log('   ! หน้าเว็บมีเงื่อนไขอยู่แล้ว %d อัน (ไม่ได้ใส่เอง) — ไม่แตะ ไม่สร้าง' % len(st['cards']), 'WARN')
+        return False
+    for i, c in enumerate(conds, 1):
+        why = await self._w_cond_one(page, c, i)
+        if why:
+            self.log('   ! เงื่อนไข %d (%s %s): %s — ต้องเช็กเองบนเว็บ' % (i, c.get('type'), c.get('date'), why), 'WARN')
+            await self._w_cond_cancel(page)
+            await self._w_cal_dump(page, 'เงื่อนไข %d | %s' % (i, why))
+            return False
+    return await self._w_conds_ok(page, conds)
+
+
+async def _w_conds_ok(self, page, conds, final=False):
+    """ตรวจรายการเงื่อนไขบนหน้าเว็บ = ตามชีทเป๊ะ (จำนวน · ชื่อ · วัน-เวลา) และไม่มีช่องที่ยังไม่กดบันทึก"""
+    st = await self._wc(page, 'state')
+    cards = st.get('cards') or []
+    tag = 'ตรวจรอบสุดท้าย: ' if final else ''
+    if st.get('panel'):
+        self.log('   ! %sมีเงื่อนไขที่ยังไม่ได้กด “บันทึก”' % tag, 'WARN')
+        return False
+    if len(cards) != len(conds):
+        self.log('   ! %sเงื่อนไขบนเว็บมี %d อัน แต่ชีทมี %d' % (tag, len(cards), len(conds)), 'WARN')
+        return False
+    for c, cd in zip(conds, cards):
+        if wr_cond_norm(cd.get('t')) != wr_cond_norm(c['type']) or not wr_dt_shown_ok(cd.get('date'), wr_parse_dt(c['date'])):
+            self.log('   ! %sเงื่อนไขบนเว็บ “%s %s” ไม่ตรงชีท “%s %s”'
+                     % (tag, cd.get('t'), cd.get('date'), c['type'], c['date']), 'WARN')
+            return False
+    if not final:
+        self.log('   · เงื่อนไขการรับครบ %d อัน ✓' % len(conds), 'INFO')
+    return True
+
+
+for _fn in (_wc, _w_cond_cancel, _w_cond_date, _w_cond_one, _w_conds, _w_conds_ok):
+    setattr(App, _fn.__name__, _fn)
+if WR_COND_COL not in App.W_COLS:
+    App.W_COLS = tuple(App.W_COLS) + (WR_COND_COL,)
+
+
+# ---- นำเข้าจากลิงก์ Google Sheet (แท็บ WR Master) ----
+def wr_link_ask(app):
+    prefs = getattr(app, 'prefs', None)
+    if prefs is None:
+        prefs = app.prefs = {}
+    top = tk.Toplevel(app.root)
+    top.title('🔗 WR Master — นำเข้าจากลิงก์ Google Sheet')
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    dlg_front(top)
+    box = {'v': None}
+    tk.Label(top, text='🔗 วางลิงก์ Google Sheet', bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    tk.Label(top, text='เครื่องมือโหลดชีทให้เอง (ไม่ต้องดาวน์โหลดไฟล์) แล้วเปิดหน้าเลือกชีทเหมือนนำเข้าไฟล์',
+             bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), justify='left').pack(anchor='w', padx=16)
+    e = app._entry(top, width=70)
+    e.insert(0, prefs.get(WR_LINK_PREF) or '')
+    e.pack(fill='x', padx=16, pady=8, ipady=3)
+    err = tk.Label(top, text='', bg=C['bg'], fg=C['err'], font=('Segoe UI', 9))
+    err.pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', padx=16, pady=(4, 14))
+
+    def ok():
+        sid = gsheet_id(e.get())
+        if not sid:
+            return err.config(text='ลิงก์ไม่ใช่ Google Sheet (ต้องเป็น docs.google.com/spreadsheets/d/…)')
+        prefs[WR_LINK_PREF] = e.get().strip()
+        try:
+            save_prefs(prefs)
+        except Exception:
+            pass
+        box['v'] = sid
+        top.destroy()
+    app._btn(bar, 'โหลดชีท', ok, primary=True).pack(side='right', ipadx=12, ipady=3)
+    app._btn(bar, 'ยกเลิก', top.destroy).pack(side='right', padx=(0, 8), ipadx=10, ipady=3)
+    e.bind('<Return>', lambda ev: ok())
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    e.focus_set()
+    top.wait_window()
+    return box['v']
+
+
+def wr_link_import(app):
+    if getattr(app, 'w_running', False):
+        return
+    if chrome_held_ask(app, lambda: wr_link_import(app)):
+        return
+    if app.running or app.c_running or getattr(app, 'b_running', False):
+        return messagebox.showinfo('กำลังทำงาน', 'มีงานอื่นใช้ Chrome อยู่ — รอให้เสร็จก่อนนะ')
+    sid = wr_link_ask(app)
+    if not sid:
+        return
+    app.c_running = True
+    q = queue.Queue()
+    app.log('🔗 WR Master: โหลดชีทจากลิงก์ (Chrome ของเครื่องมือ)…', 'STEP')
+    threading.Thread(target=auto_sheet_thread, args=(app, sid, q), daemon=True).start()
+
+    def poll():
+        try:
+            while True:
+                it = q.get_nowait()
+                if it[0] == 'log':
+                    app.log(it[1], it[2])
+                elif it[0] == 'done':
+                    res = it[1]
+                    app.c_running = False
+                    if res.get('err') or not res.get('path'):
+                        app.log('🔗 WR Master: โหลดชีทไม่ได้ — %s' % (res.get('err') or '?'), 'ERR')
+                        return messagebox.showwarning('โหลดชีทไม่ได้', res.get('err') or 'โหลดชีทไม่ได้', parent=app.root)
+                    app.log('🔗 WR Master: โหลดชีทแล้ว → %s' % os.path.basename(res['path']), 'OK')
+                    with _AutoPatch(filedialog, 'askopenfilename', lambda *a, **k: res['path']):
+                        app.w_import()
+                    return
+        except queue.Empty:
+            pass
+        app.root.after(200, poll)
+    app.root.after(200, poll)
+
+
+def wr_link_ui(app):
+    b = link_find_btn(app.tab_wr, '📂  นำเข้าไฟล์ต้นฉบับ')
+    if b is None:
+        app.log('วางปุ่ม 🔗 วางลิงก์ชีท (WR Master) ไม่ได้ — หาปุ่มเดิมไม่เจอ', 'WARN')
+        return None
+    w = app._btn(b.master, '🔗  วางลิงก์ชีท', lambda: wr_link_import(app))
+    w.pack(side='left', padx=(8, 0), ipadx=8, ipady=4, after=b)
+    app._wr_link_btn = w
+    return w
+
+
+def wr_cond_install():
+    if getattr(App._build_ui, '_wrlink', False):
+        return
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            wr_link_ui(self)
+        except Exception as ex:
+            try:
+                self.log('วางปุ่ม 🔗 วางลิงก์ชีท (WR Master) ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return r
+    build._wrlink = True
+    App._build_ui = build
+
+
+wr_cond_install()
 
 
 if __name__ == '__main__':
