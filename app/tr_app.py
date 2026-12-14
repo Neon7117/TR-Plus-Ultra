@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.15.0: ✍ ใส่เลขลงชีท ไม่หยุดเองแล้ว — รอหน้าชีทไปถึงช่องจริงก่อนอ่าน (เดิมอ่านเร็วไปได้ค่าช่องถัดไป) · อ่านกลับช้า = ทำต่อแล้วตรวจจากไฟล์ตอนจบ · ช่องผสาน = ข้ามช่องนั้น · สะดุด = โหลดชีทใหม่ทำต่อเอง 2 รอบ · ยังหยุด = ถาม “ทำต่อ?”
 V1.14.9: 🛍 สร้าง Product — ปุ่ม “🗑 ล้างประวัติ” ข้าง ↺ รีเซ็ตเวลาเริ่มขาย (เลือกแถว = ลบที่เลือก · ไม่เลือก = ลบทั้งหมด · ถามก่อน · ตัวที่ยังเป็นเวลาเทสเตือนชัด)
 V1.14.8: แก้ ✍ ใส่เลขลงชีท — เปิดตามลิงก์ที่วาง (แท็บตรง gid) · หาแท็บจริงเจอแม้ชื่อมี [ ] หรือยาวเกิน 31 ตัว (เดิมหาไม่เจอ) · เช็คโฟกัสก่อนพิมพ์ทุกครั้ง · หยุดกลางทางไม่ค้าง Chrome · ป้อปอัพลอยบนสุด · Log ลงไฟล์ logs/ + จับอาการค้าง
 V1.14.7: ✍ ใส่เลขลงชีท ในแท็บ ค้นหา / สร้าง Item / สร้าง Bundle (นอกออโต้) — กดแล้ววางลิงก์ Google Sheet · ค้นหา = Aztek Id ที่ค้นเจอ · สร้าง Item = Aztek Id ที่สร้าง · สร้าง Bundle = เลข Bundle · กติกาไม่ทับข้อมูลเดิมเหมือนตอนออโต้
@@ -29032,6 +29033,21 @@ class WbAbort(Exception):
     pass
 
 
+class WbUnsure(Exception):
+    """v1.14.10: พิมพ์แล้วแต่อ่านกลับยังไม่ตรง (หน้าชีทอัปเดตช้า) — ไม่หยุดทั้งหมด ไปตรวจซ้ำจากไฟล์ชีทตอนจบ"""
+    def __init__(self, msg, got=''):
+        Exception.__init__(self, msg)
+        self.got = got
+
+
+class WbSkip(Exception):
+    """v1.14.10: ช่องนี้เลือกไม่ได้ (เช่นผสานเซลล์) — ข้ามช่องนี้ ไม่พิมพ์ แล้วทำช่องต่อไป"""
+    pass
+
+
+WB_RETRY = 2            # v1.14.10: สะดุดกลางทาง = โหลดหน้าชีทใหม่แล้วทำต่อเองได้กี่รอบ
+
+
 def wb_empty(v):
     return v is None or (isinstance(v, str) and not v.strip())
 
@@ -29381,31 +29397,57 @@ async def gs_namebox(page, ref):
 
 
 async def gs_goto(page, a1):
-    await gs_namebox(page, a1)
-    return await gs_state(page)
+    """ไปช่อง a1 แล้วรอจนหน้าชีทไปถึงจริง (v1.14.10)
+    · พิมพ์ตัวเล็ก (a8) — Google เปลี่ยนเป็น A8 + โฟกัสออกจากช่องชื่อเซลล์ = ไปถึงแล้ว (ยืนยันกับ Google Sheets จริง)
+      เดิมพิมพ์ A8 แล้วรอ 0.45 วิ — ชีทใหญ่ไปไม่ทัน ช่องสูตรยังโชว์ค่าช่องก่อนหน้า
+    · แล้วรอให้ช่องสูตรนิ่ง (อ่านซ้ำได้ค่าเดิม 3 ครั้ง) · ไปไม่ถึงใน ~6 วิ = box ขึ้นต้นด้วย ? (คนเรียกจัดการ)"""
+    await gs_namebox(page, a1.lower())
+    st, last, same, there = {}, None, 0, False
+    for _ in range(40):
+        st = await gs_state(page)
+        there = (str(st.get('box') or '').strip() == a1.upper()) and not await page.evaluate(JS_GS_NB_FOCUS)
+        key = (st.get('box'), st.get('fx'))
+        if there and key == last:
+            same += 1
+            if same >= 2:
+                return st
+        else:
+            same = 0
+        last = key if there else None
+        await page.wait_for_timeout(150)
+    st = dict(st)
+    if not there:
+        st['box'] = '?' + str(st.get('box'))
+    return st
 
 
 async def gs_write(page, sheet, a1, val):
-    """พิมพ์ค่าลง 1 ช่อง -> 'ok' / ('busy', ค่าที่มีอยู่) · หน้าตาไม่ตรง/อ่านกลับไม่ตรง = WbAbort (หยุดทั้งหมด)"""
+    """พิมพ์ค่าลง 1 ช่อง -> 'ok' / ('busy', ค่าที่มีอยู่)
+    · หน้าตาไม่ตรง / เปิดแท็บไม่ได้ = WbAbort · เลือกช่องไม่ได้ = WbSkip (ข้ามช่องนี้)
+    · พิมพ์แล้วอ่านกลับยังไม่ตรง (ลองอ่าน 3 รอบ) = WbUnsure (ไปตรวจซ้ำจากไฟล์ชีทตอนจบ ไม่หยุดทั้งหมด)"""
     if not await gs_tab(page, sheet):
         raise WbAbort('เปิดแท็บชีท “%s” ไม่ได้' % (clean_text(sheet) or sheet))
     st = await gs_goto(page, a1)
     if st.get('fx') is None or st.get('box') is None:
         raise WbAbort('หน้า Google Sheets ไม่ตรงที่เครื่องมือรู้จัก (หาช่องชื่อเซลล์/ช่องสูตรไม่เจอ)')
     if str(st['box']).strip().upper() != a1.upper():
-        raise WbAbort('เลือกช่อง %s ไม่ได้ (ได้ %s — อาจเป็นช่องที่ผสานเซลล์)' % (a1, st['box']))
-    cur = str(st['fx']).replace('​', '').strip()
+        raise WbSkip('เลือกช่อง %s ไม่ได้ (ได้ %s — อาจเป็นช่องที่ผสานเซลล์)' % (a1, str(st['box']).lstrip('?')))
+    cur = str(st['fx']).replace('\u200b', '').strip()
     if cur:
         return ('busy', cur)
     await page.keyboard.type(str(val))
     await page.keyboard.press('Enter')
-    await page.wait_for_timeout(500)
-    st = await gs_goto(page, a1)
-    got = str(st.get('fx') or '').replace('​', '').strip()
-    if got != str(val):
-        raise WbAbort('เขียน %s!%s = %s แล้วอ่านกลับได้ “%s” — หยุดก่อน (อาจไม่มีสิทธิ์แก้ไข / ช่องถูกล็อก)'
-                      % (clean_text(sheet) or sheet, a1, val, got[:30]))
-    return 'ok'
+    await page.wait_for_timeout(400)
+    got = ''
+    for n in range(3):
+        st = await gs_goto(page, a1)
+        for _ in range(8):
+            got = str(st.get('fx') or '').replace('\u200b', '').strip()
+            if str(st.get('box') or '').strip().upper() == a1.upper() and got == str(val):
+                return 'ok'
+            await page.wait_for_timeout(250)
+            st = await gs_state(page)
+    raise WbUnsure('เขียน %s!%s = %s แล้วอ่านกลับได้ “%s”' % (clean_text(sheet) or sheet, a1, val, got[:30]), got)
 
 
 def wb_verify(before, after, written):
@@ -29474,7 +29516,8 @@ async def gs_open(page, url, say, wait_login=300):
 
 
 def wb_thread(app, ctx, book, bundles, q, ev, box):
-    res = {'err': '', 'written': [], 'busy': [], 'bad': [], 'other': [], 'plan': [], 'cancel': False}
+    res = {'err': '', 'written': [], 'busy': [], 'bad': [], 'other': [], 'plan': [], 'cancel': False,
+           'unsure': [], 'skip': [], 'resumed': 0}
     sheets = list(ctx.get('sheets') or [])
 
     def say(t, k='INFO'):
@@ -29486,6 +29529,7 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
         async with async_playwright() as pw:
             browser = await pw.chromium.launch_persistent_context(**kw)
             page = browser.pages[0] if browser.pages else await browser.new_page()
+            page.on('dialog', lambda d: asyncio.ensure_future(d.accept() if d.type == 'beforeunload' else d.dismiss()))
             hold = False
             try:
                 say('✍ เปิดชีทใน Chrome ของเครื่องมือ…')
@@ -29509,27 +29553,88 @@ def wb_thread(app, ctx, book, bundles, q, ev, box):
                     raise WbAbort('ชีทถูกแก้ระหว่างรอยืนยัน — ยังไม่ได้เขียนอะไร กดใส่เลขลงชีทใหม่อีกครั้ง')
                 await page.wait_for_selector(GS_NAMEBOX, timeout=60000)
                 todo = [e for e in plan if e['st'] == 'write']
-                for k, e in enumerate(todo, 1):
-                    if WB['cancel']:
-                        res['cancel'] = True
+                res['stage'] = 'write'                                      # เริ่มพิมพ์แล้ว — หยุดตรงนี้ถึงถาม “ทำต่อ?”
+                kv = lambda e: (e['sheet'], e['r'], e['c'], e['val'])
+                okset = {kv(e) for e in todo}                               # ที่ผู้ใช้ยืนยันแล้ว — ทำต่อเองได้แค่ในนี้
+                done_k, total = set(), len(todo)
+                while True:
+                    try:
+                        fails = 0
+                        for e in todo:
+                            if WB['cancel']:
+                                res['cancel'] = True
+                                break
+                            if kv(e) in done_k:
+                                continue
+                            a1 = wb_a1(e['r'], e['c'])
+                            q.put(('prog', len(done_k), total, a1))
+                            try:
+                                r = await gs_write(page, e['sheet'], a1, e['val'])
+                            except WbUnsure as ex:
+                                r = ('unsure', ex.got)
+                            except WbSkip as ex:
+                                r = ('skip', str(ex))
+                            done_k.add(kv(e))
+                            if r == 'ok':
+                                fails = 0
+                                res['any_ok'] = True
+                                res['written'].append(e)
+                                hold = True                                 # เขียนจริงแล้ว = เปิดหน้าชีทค้างไว้ให้ตรวจ
+                                say('   ✍ %s = %s  (%s)' % (wb_where(e), e['val'], e['what']))
+                            elif r[0] == 'busy':
+                                fails = 0
+                                res['busy'].append((e, r[1]))
+                                say('   ⛔ %s มี “%s” อยู่แล้วตอนจะพิมพ์ — ข้าม ไม่เขียนทับ' % (wb_where(e), r[1][:30]), 'WARN')
+                            elif r[0] == 'unsure':
+                                fails += 1
+                                res['written'].append(e)                    # พิมพ์ไปแล้ว — ตอนจบตรวจจากไฟล์ชีทอีกที
+                                res['unsure'].append((e, r[1]))
+                                hold = True
+                                say('   ⚠ %s = %s พิมพ์แล้วแต่อ่านกลับได้ “%s” (หน้าชีทอัปเดตช้า?) — ทำต่อ แล้วตรวจซ้ำจากไฟล์ชีทตอนจบ'
+                                    % (wb_where(e), e['val'], r[1][:20]), 'WARN')
+                            else:
+                                fails += 1
+                                res['skip'].append((e, r[1]))
+                                say('   ⚠ ข้าม %s: %s' % (wb_where(e), r[1]), 'WARN')
+                            if fails >= 3 and not res.get('any_ok') and len(res['unsure']) >= 3:
+                                res['hard'] = True                          # ยังไม่เคยใส่ติดเลยสักช่อง = ไม่ใช่แค่ชีทช้า
+                                raise WbAbort('พิมพ์แล้วอ่านกลับไม่ตรงติดกัน 3 ช่องตั้งแต่ช่องแรก (ล่าสุด %s) — '
+                                              'อาจไม่มีสิทธิ์แก้ไข / ชีทถูกล็อก' % wb_where(e))
+                            if fails >= 3:
+                                raise WbAbort('สะดุดติดกัน 3 ช่อง (ล่าสุด %s)' % wb_where(e))
                         break
-                    a1 = wb_a1(e['r'], e['c'])
-                    q.put(('prog', k - 1, len(todo), a1))
-                    r = await gs_write(page, e['sheet'], a1, e['val'])
-                    if r == 'ok':
-                        res['written'].append(e)
-                        hold = True                                         # เขียนจริงแล้ว = เปิดหน้าชีทค้างไว้ให้ตรวจ
-                        say('   ✍ %s = %s  (%s)' % (wb_where(e), e['val'], e['what']))
-                    else:
-                        res['busy'].append((e, r[1]))
-                        say('   ⛔ %s มี “%s” อยู่แล้วตอนจะพิมพ์ — ข้าม ไม่เขียนทับ' % (wb_where(e), r[1][:30]), 'WARN')
-                q.put(('prog', len(todo), len(todo), 'ตรวจ'))
+                    except WbAbort as ex:                                   # สะดุด = โหลดหน้าชีทใหม่ แล้วทำต่อเอง
+                        if WB['cancel'] or res['resumed'] >= WB_RETRY or res.get('hard'):
+                            raise
+                        res['resumed'] += 1
+                        say('⚠ สะดุด: %s — โหลดหน้าชีทใหม่ แล้วทำต่อเองจากช่องที่ยังไม่ได้ใส่ (รอบ %d/%d)'
+                            % (ex, res['resumed'], WB_RETRY), 'WARN')
+                        await page.wait_for_timeout(3000)                   # ให้ Google บันทึกที่พิมพ์ไปก่อน
+                        await gs_open(page, wb_edit_url(ctx), say)
+                        await page.wait_for_selector(GS_NAMEBOX, timeout=60000)
+                        b, _ = await gsheet_fetch(page, ctx['sid'], say)
+                        todo = []
+                        for e2 in wb_plan(wb_read(b, sheets), book, bundles, ctx.get('ids', True)):
+                            k2 = kv(e2)
+                            if k2 not in okset or k2 in done_k:
+                                continue                                    # นอกที่ยืนยันไว้ = ไม่แตะ
+                            if e2['st'] == 'write':
+                                todo.append(e2)
+                            elif e2['st'] == 'have':                        # ช่องที่พิมพ์ไปตอนสะดุด — มีเลขแล้ว
+                                done_k.add(k2)
+                                res['written'].append(e2)
+                            else:                                           # มีคนใส่อย่างอื่นไว้แล้ว = ไม่ทับ
+                                done_k.add(k2)
+                                res['busy'].append((e2, clean_text(num_str(e2.get('cur'))) or '?'))
+                        say('   ↻ เหลือที่ต้องใส่ %d ช่อง — ทำต่อ' % len(todo))
+                q.put(('prog', total, total, 'ตรวจ'))
                 if res['written']:
                     for n in range(3):                                      # รอ Google บันทึก แล้วโหลดมาเทียบ
                         await page.wait_for_timeout(2500)
                         b, _ = await gsheet_fetch(page, ctx['sid'], say)
                         after = wb_read(b, sheets)
                         res['bad'], res['other'] = wb_verify(before, after, res['written'])
+                        res['verified'] = True
                         if not res['bad']:
                             break
             except WbAbort as ex:
@@ -29581,11 +29686,12 @@ def wb_start(app, ctx, on_done=None):
     app.c_running = True
     q, ev, box = queue.Queue(), threading.Event(), {}
     app.log('✍ ใส่เลขลงชีท: Aztek Item Id %d ตัว · เลข Bundle %d อัน — โหลดชีทล่าสุดมาวางแผนก่อน' % (len(book), len(bundles)), 'STEP')
-    threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True).start()
-    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+    WB['thread'] = threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True)
+    WB['thread'].start()
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done, lambda: wb_start(app, ctx, on_done)))
 
 
-def wb_poll(app, q, ev, box, on_done):
+def wb_poll(app, q, ev, box, on_done, retry=None):
     try:
         while True:
             it = q.get_nowait()
@@ -29597,15 +29703,38 @@ def wb_poll(app, q, ev, box, on_done):
                 box['v'] = wb_ask(app, it[1]) if not WB['cancel'] else 'cancel'
                 ev.set()
             elif it[0] == 'done':
-                return wb_done(app, it[1], on_done)
+                return wb_done(app, it[1], on_done, retry)
     except queue.Empty:
         pass
-    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done, retry))
 
 
-def wb_done(app, res, on_done):
+def wb_after_chrome(app, fn, n=0):
+    """รอให้งานใส่เลขรอบก่อนปิด Chrome / จบเธรดก่อน แล้วค่อยเรียก fn (ใช้โปรไฟล์ Chrome เดียวกัน)"""
+    th = WB.get('thread')
+    if ((th is not None and th.is_alive()) or CHROME_HOLD['on']) and n < 200:
+        if CHROME_HOLD['on']:
+            CHROME_HOLD['close'] = True
+        return app.root.after(200, lambda: wb_after_chrome(app, fn, n + 1))
+    app.root.after(300, fn)
+
+
+def wb_done(app, res, on_done, retry=None):
     WB['busy'] = False
     W, B, X = res['written'], res['busy'], res['bad']
+    bad_k = {id(e) for e, v in X}
+    U = [(e, v) for e, v in res.get('unsure') or [] if id(e) not in bad_k]
+    P = [] if res.get('verified') else U                                    # พิมพ์แล้วแต่ยังไม่ได้ตรวจจากไฟล์ (หยุดก่อนถึงขั้นตรวจ)
+    if U and not P:
+        app.log('✍ ใส่เลขลงชีท: อ่านกลับช้า %d ช่อง — ตรวจจากไฟล์ชีทแล้วตรง ✓' % len(U), 'OK')
+    for e, v in P:
+        app.log('   ⚠ ยังยืนยันไม่ได้: %s = %s (พิมพ์แล้ว อ่านกลับได้ “%s”) — เปิดชีทดูช่องนี้' % (wb_where(e), e['val'], str(v)[:20]), 'WARN')
+    nope = bad_k | {id(e) for e, v in P}
+    W = [e for e in W if id(e) not in nope]                                 # นับเฉพาะที่ใส่ได้จริง
+    for e, why in res.get('skip') or []:
+        app.log('   ⚠ ไม่ได้ใส่: %s = %s — %s' % (wb_where(e), e['val'], why), 'WARN')
+    if res.get('resumed'):
+        app.log('✍ ใส่เลขลงชีท: สะดุดแล้วโหลดหน้าชีทใหม่ทำต่อเอง %d รอบ' % res['resumed'], 'INFO')
     if res['err']:
         app.log('✍ ใส่เลขลงชีท หยุด: %s' % res['err'], 'ERR')
     if res['cancel'] and not W:
@@ -29627,11 +29756,25 @@ def wb_done(app, res, on_done):
             msg += '\n\n✗ ตรวจหลังเขียนไม่ตรง %d ช่อง — ดูใน Log แล้วแก้ในชีท' % len(X)
         if res['other']:
             msg += '\n\n⚠ มีช่องอื่นเปลี่ยนระหว่างเขียน %d ช่อง (อาจมีคนแก้พร้อมกัน) — ดูใน Log' % len(res['other'])
+        if P:
+            msg += '\n\n⚠ พิมพ์ไปแล้วแต่ยังยืนยันไม่ได้ %d ช่อง — เปิดชีทดู:\n%s' % (len(P), '\n'.join(
+                '· %s ควรเป็น %s' % (wb_where(e), e['val']) for e, v in P[:8]))
+        if res.get('skip'):
+            msg += '\n\n⚠ ข้าม %d ช่องที่เลือกไม่ได้ (เช่นผสานเซลล์) — ดูใน Log แล้วใส่เอง' % len(res['skip'])
         if res['err']:
             msg += '\n\nหยุดกลางทาง: %s' % res['err']
+            if retry is not None and not res['cancel'] and res.get('stage') == 'write' and not res.get('hard'):
+                msg += ('\n\nทำต่อเลยไหม?\n· “ใช่” = โหลดชีทใหม่ แล้วใส่เฉพาะช่องที่ยังว่าง (ช่องที่ใส่แล้ว/มีข้อมูล ไม่แตะ · สรุปให้ดูก่อนเขียนเหมือนเดิม)'
+                        '\n· “ไม่” = หยุดไว้ก่อน')
+                if messagebox.askyesno('ใส่เลขลงชีท — ทำต่อ?', msg, icon='warning', parent=app.root):
+                    app.log('✍ ใส่เลขลงชีท: ทำต่อ — ปิด Chrome รอบก่อนแล้วเริ่มใหม่ (ใส่เฉพาะช่องที่ยังว่าง)', 'STEP')
+                    return wb_after_chrome(app, retry)
+                msg = None
         if W and not res['err']:
             msg += '\n\nหน้าชีทเปิดค้างไว้ให้ตรวจ — ดูเสร็จปิดหน้าต่าง Chrome ได้เลย'
-        (messagebox.showinfo if not (B or X or res['err']) else messagebox.showwarning)('ใส่เลขลงชีท', msg, parent=app.root)
+        if msg:
+            (messagebox.showinfo if not (B or X or res['err'] or res.get('skip')) else messagebox.showwarning)(
+                'ใส่เลขลงชีท', msg, parent=app.root)
     if on_done:
         on_done(res)
 
@@ -30047,8 +30190,9 @@ def wb_go(app, ctx, book, bundles, on_done=None):
     q, ev, box = queue.Queue(), threading.Event(), {}
     app.log('✍ ใส่เลขลงชีท: Aztek Item Id %d ตัว · เลข Bundle %d อัน — โหลดชีทล่าสุดมาวางแผนก่อน'
             % (len(book) if ctx.get('ids', True) else 0, len(bundles)), 'STEP')
-    threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True).start()
-    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done))
+    WB['thread'] = threading.Thread(target=wb_thread, args=(app, ctx, book, bundles, q, ev, box), daemon=True)
+    WB['thread'].start()
+    app.root.after(200, lambda: wb_poll(app, q, ev, box, on_done, lambda: wb_go(app, ctx, book, bundles, on_done)))
 
 
 def wb_tab_click(app, kind):
