@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.1: ✍ ใส่เลขลงชีท — ชื่อแท็บมี ' (เช่น “[Dec] Santa's Magic Number”) หาเจอแล้ว: ไฟล์ .xlsx ที่ Google ส่งออกตัด ' ทิ้งด้วย (“Dec Santas Magic Number”) · เพิ่มตัวสำรองเทียบเฉพาะตัวอักษร/ตัวเลข
 V1.16.0: 🎟 WR Master — เงื่อนไขการรับ (โค้ดผู้เล่นใหม่): ชีทมีหัว “เงื่อนไขการรับ(Conditions)” + Date = กด + เพิ่มเงื่อนไข → เลือกเงื่อนไข → เวลาเริ่ม (วันในชีท 00:00:00) → บันทึก → ตรวจก่อนสร้าง · ปุ่ม 🔗 วางลิงก์ชีท (ไม่ต้องโหลดไฟล์เอง)
 V1.15.0: ✍ ใส่เลขลงชีท ไม่หยุดเองแล้ว — รอหน้าชีทไปถึงช่องจริงก่อนอ่าน (เดิมอ่านเร็วไปได้ค่าช่องถัดไป) · อ่านกลับช้า = ทำต่อแล้วตรวจจากไฟล์ตอนจบ · ช่องผสาน = ข้ามช่องนั้น · สะดุด = โหลดชีทใหม่ทำต่อเอง 2 รอบ · ยังหยุด = ถาม “ทำต่อ?”
 V1.14.9: 🛍 สร้าง Product — ปุ่ม “🗑 ล้างประวัติ” ข้าง ↺ รีเซ็ตเวลาเริ่มขาย (เลือกแถว = ลบที่เลือก · ไม่เลือก = ลบทั้งหมด · ถามก่อน · ตัวที่ยังเป็นเวลาเทสเตือนชัด)
@@ -29010,12 +29011,12 @@ JS_GS_TAB_SHOW = r"""(i) => { const t = document.querySelectorAll('.docs-sheet-t
   if (t) t.scrollIntoView({block: 'nearest', inline: 'center'}); return !!t; }"""
 JS_GS_NB_FOCUS = r"""() => { const a = document.activeElement;
   return !!a && (a.id === 't-name-box' || (a.classList && a.classList.contains('waffle-name-box'))); }"""
-GS_XL_BAD = re.compile(r'[\[\]:*?/\\]')
+GS_XL_BAD = re.compile(r"[\[\]:*?/\\']")      # v1.16.1: Google ตัด ' ด้วย (Santa's -> Santas)
 
 
 def gs_xl_name(n):
-    """ชื่อแท็บตามที่ไฟล์ .xlsx (ส่งออกจาก Google) ตั้งให้: ตัด [ ] : * ? / \\ ออก + ยาวไม่เกิน 31 (นับแบบ Excel: อีโมจิ = 2)
-    เช่น “[💰] Web Shop 12.12.26(ฮารัง)” -> “💰 Web Shop 12.12.26(ฮารัง)”"""
+    """ชื่อแท็บตามที่ไฟล์ .xlsx (ส่งออกจาก Google) ตั้งให้: ตัด [ ] : * ? / \\ ' ออก + ยาวไม่เกิน 31 (นับแบบ Excel: อีโมจิ = 2)
+    เช่น “[💰] Web Shop 12.12.26(ฮารัง)” -> “💰 Web Shop 12.12.26(ฮารัง)” · “[Dec] Santa's Magic Number” -> “Dec Santas Magic Number”"""
     out, u = '', 0
     for ch in GS_XL_BAD.sub('', str(n or '')):
         w = 2 if ord(ch) > 0xFFFF else 1
@@ -29033,7 +29034,23 @@ def gs_tab_find(names, sheet):
     hit = [i for i, n in enumerate(names or []) if cl(n) == want]
     if not hit:
         hit = [i for i, n in enumerate(names or []) if cl(gs_xl_name(n)) == want]
+    if not hit:                                     # v1.16.1 สำรอง: เทียบเฉพาะตัวอักษร/ตัวเลข (กันตัวพิเศษที่ Google ตัดแบบอื่น)
+        hit = gs_tab_loose(names, sheet)
     return hit
+
+
+def gs_tab_key(x):
+    return ''.join(ch for ch in str(x or '').lower() if ch.isalnum())
+
+
+def gs_tab_loose(names, sheet):
+    """ตัวสำรองของ gs_tab_find: ตัดทุกอย่างที่ไม่ใช่ตัวอักษร/ตัวเลข แล้วเทียบ · ชื่อใน .xlsx ยาวเต็ม 31 = อาจถูกตัด -> เทียบต้นชื่อ
+    เจอหลายแท็บ = คืนทั้งหมด (คนเรียกจะไม่เดา)"""
+    k = gs_tab_key(sheet)
+    if len(k) < 3:
+        return []
+    full = sum(2 if ord(ch) > 0xFFFF else 1 for ch in str(sheet or '')) >= 29
+    return [i for i, n in enumerate(names or []) if gs_tab_key(n) == k or (full and gs_tab_key(n).startswith(k))]
 
 
 class WbAbort(Exception):
