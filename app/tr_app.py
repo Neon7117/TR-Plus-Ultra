@@ -3,6 +3,8 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.3: 🎲 Item Code — ชีทที่มีโค้ด Fix อยู่แล้ว (“Item code: MERRYCHRISTMASTR”) แต่ไม่มีกล่อง “โค้ดจำนวน N โค้ด” อ่านได้แล้ว = Fix Codes · ไม่บอกจำนวน/“ไม่จำกัด” = ไม่จำกัด · ปีย่อ พ.ศ. (1969) แปลงให้ · ตัวอ่านเดิมไม่แตะ
+V1.16.2: ☁ ใส่รูปจาก Drive — ค้นด้วยชื่อแกน (ไม่ใส่ all_) · ไอเทมสวมใส่ใช้ชื่อโฟลเดอร์ (acchead_004) · มี all_ ใช้ก่อน ไม่มีค่อยใช้ของตัวละคร — ถามตัวย่อตัวละครครั้งเดียว (พาด้า = bd) · แป้นภาษาไทยก็ Ctrl+C/V/X/A ได้ + คลิกขวาวาง
 V1.16.1: ✍ ใส่เลขลงชีท — ชื่อแท็บมี ' (เช่น “[Dec] Santa's Magic Number”) หาเจอแล้ว: ไฟล์ .xlsx ที่ Google ส่งออกตัด ' ทิ้งด้วย (“Dec Santas Magic Number”) · เพิ่มตัวสำรองเทียบเฉพาะตัวอักษร/ตัวเลข
 V1.16.0: 🎟 WR Master — เงื่อนไขการรับ (โค้ดผู้เล่นใหม่): ชีทมีหัว “เงื่อนไขการรับ(Conditions)” + Date = กด + เพิ่มเงื่อนไข → เลือกเงื่อนไข → เวลาเริ่ม (วันในชีท 00:00:00) → บันทึก → ตรวจก่อนสร้าง · ปุ่ม 🔗 วางลิงก์ชีท (ไม่ต้องโหลดไฟล์เอง)
 V1.15.0: ✍ ใส่เลขลงชีท ไม่หยุดเองแล้ว — รอหน้าชีทไปถึงช่องจริงก่อนอ่าน (เดิมอ่านเร็วไปได้ค่าช่องถัดไป) · อ่านกลับช้า = ทำต่อแล้วตรวจจากไฟล์ตอนจบ · ช่องผสาน = ข้ามช่องนั้น · สะดุด = โหลดชีทใหม่ทำต่อเอง 2 รอบ · ยังหยุด = ถาม “ทำต่อ?”
@@ -27592,23 +27594,26 @@ DRIVE_SLOT = {1: 'head', 2: 'topbody', 3: 'downbody', 4: 'foot', 5: 'acchead', 6
 
 
 def drive_pic_stem(d):
-    """แถวในคิว -> ชื่อรูปที่ต้องหา (ไม่มีนามสกุล) · ไม่มี fdPosition/fdItemKind = ''
+    """แถวในคิว -> “แกน” ของชื่อรูปที่ต้องหา (ไม่มีคำนำหน้า ไม่มีนามสกุล) · ไม่มี fdPosition/fdItemKind = ''
 
-    ชื่อไฟล์ใน Drive เติม 0 นำหน้าให้ครบ 3 หลัก เช่น fdPosition 301 + fdItemKind 4
-    = all_301_004.png (ไม่ใช่ all_301_4.png)
-    v1.14.2 fdPosition 1–14 (ไอเทมสวมใส่) = ชื่อโฟลเดอร์ เช่น 13 + 2003 = all_accbooster_2003
+    v1.16.2 (ผู้ใช้สอน): ชื่อไฟล์ = <คำนำหน้า>_<แกน>.png · คำนำหน้า all = ใช้ได้ทุกตัวละคร · bd / dn / … = ของตัวละครนั้น
+      แกน = <fdPosition เติม 0 ครบ 3 หลัก>_<fdItemKind เติม 0> เช่น 124 + 124 = 124_124 · 301 + 4 = 301_004
+      fdPosition 1–14 (ไอเทมสวมใส่) ใช้ชื่อโฟลเดอร์แทนเลข เช่น 5 acchead + 4 = acchead_004 · 13 + 2003 = accbooster_2003
+      ค้นใน Drive ด้วยแกน (ไม่ใส่ all_ — ใส่แล้วหาไอเทมตัวละครไม่เจอ) แล้วค่อยเลือกคำนำหน้าจากผลค้นหา (drive_choose)
     """
     pos, ik = drive_pad3(d.get('pos')), drive_pad3(d.get('ikind'))
     if not (pos and ik):
         return ''
     slot = DRIVE_SLOT.get(int(pos))
-    return 'all_%s_%s' % (slot or pos, ik)
+    return '%s_%s' % (slot or pos, ik)
 
 
 def drive_stem_alts(stem):
-    """ชื่อที่จะลองค้นใน Drive เรียงตามลำดับ — แบบเติม 0 ก่อน แล้วค่อยแบบไม่เติม (ไฟล์เก่า)
-    v1.14.2 ชื่อไอเทมสวมใส่ (all_accbooster_2003): ชื่อโฟลเดอร์ เติม 0 / ไม่เติม → ไม่เจอค่อยลองแบบเลข (all_013_2003 …)"""
-    w = re.fullmatch(r'(.*?_)([a-z]+)_(\d+)', str(stem or '').strip(), re.I)
+    """แกนชื่อที่จะลองค้นใน Drive เรียงตามลำดับ — แบบเติม 0 ก่อน แล้วค่อยแบบไม่เติม (ไฟล์เก่า)
+    ไอเทมสวมใส่ (accbooster_2003): ชื่อโฟลเดอร์ เติม 0 / ไม่เติม → ไม่เจอค่อยลองแบบเลข (013_2003 …)
+    (รับแบบมีคำนำหน้าเดิม all_… ได้ด้วย — คงคำนำหน้าไว้)"""
+    st = str(stem or '').strip()
+    w = re.fullmatch(r'((?:[a-z0-9]+_)?)([a-z]+)_(\d+)', st, re.I)
     num = {v: k for k, v in DRIVE_SLOT.items()}.get(w.group(2).lower()) if w else None
     if num is not None:
         pre, nm, b = w.group(1), w.group(2), w.group(3)
@@ -27618,9 +27623,9 @@ def drive_stem_alts(stem):
             if n not in out:
                 out.append(n)
         return out
-    m = re.fullmatch(r'(.*?_)(\d+)_(\d+)', str(stem or '').strip())
+    m = re.fullmatch(r'((?:[a-z]+_)?)(\d+)_(\d+)', st, re.I)
     if not m:
-        return [stem] if stem else []
+        return [st] if st else []
     pre, a, b = m.group(1), m.group(2), m.group(3)
     out = []
     for aa in (a.zfill(3), str(int(a))):
@@ -27814,17 +27819,96 @@ def drive_hits_match(hits, stem, now=None):
     return out
 
 
-async def drive_search(page, stem, say, wait=None):
-    """พิมพ์ชื่อรูปในช่องค้นหา Drive -> ไฟล์ชื่อตรงเป๊ะ [(id, ชื่อ, วันที่แก้ไข)]
+DRIVE_CHAR_PREF = 'drive_char_abbr'          # v1.16.2 ตัวย่อตัวละครที่ตอบล่าสุด (ใส่ไว้ให้ตอนถาม)
 
-    ลองชื่อแบบเติม 0 ให้ครบ 3 หลักก่อน (all_301_004) ถ้าไม่เจอค่อยลองแบบไม่เติม (all_301_4)
-    """
-    for i, s in enumerate(drive_stem_alts(stem)):
-        cands = await drive_search_one(page, s, say, wait)
-        if cands:
-            if i:
-                say('☁ เจอชื่อแบบอื่น: %s (ไม่ใช่ %s)' % (s, stem))
-            return cands
+
+def drive_hits_named(hits, core, now=None):
+    """ผลค้นหา -> ไฟล์ชื่อ <คำนำหน้า>_<แกน>.png [(id, ชื่อไฟล์, วันที่แก้ไข, คำนำหน้า)] · ไม่มีคำนำหน้า = ''"""
+    rx = re.compile(r'(?<![A-Za-z0-9_])(?:([A-Za-z0-9]+)_)?(' + re.escape(core) +
+                    r')(?:\s*\(\d+\))?\.(?:png|jpe?g|webp)(?![A-Za-z0-9])', re.I)
+    out, seen = [], set()
+    for h in hits or []:
+        for m in rx.finditer(str(h.get('text') or '')):
+            pre = (m.group(1) or '').lower()
+            if (h['id'], pre) in seen:
+                continue
+            seen.add((h['id'], pre))
+            fn = m.group(0)
+            out.append((h['id'], fn, drive_row_date(h.get('text'), now), pre))
+            break
+    return out
+
+
+def drive_choose(found, abbr=''):
+    """ไฟล์ที่ค้นเจอ (ทุกคำนำหน้า) -> (ไฟล์ที่ใช้ [(id, ชื่อ, วันที่)], เหตุ)
+    all_ (หรือไม่มีคำนำหน้า) = ใช้ได้ทุกตัวละคร ใช้ก่อน · ไม่มี = ใช้ของตัวละครตามตัวย่อที่ผู้ใช้บอก
+    เหตุ: 'all' · 'char' · 'ask' (มีแต่ของตัวละคร ยังไม่รู้ตัวย่อ) · 'nochar' (มีแต่ของตัวละครอื่น) · 'none'"""
+    if not found:
+        return [], 'none'
+    gen = [f[:3] for f in found if f[3] in ('all', '')]
+    if gen:
+        return gen, 'all'
+    if not abbr:
+        return [], 'ask'
+    mine = [f[:3] for f in found if f[3] == abbr.lower()]
+    return (mine, 'char') if mine else ([], 'nochar')
+
+
+def drive_prefixes(found):
+    out = []
+    for f in found:
+        if f[3] not in ('all', '') and f[3] not in out:
+            out.append(f[3])
+    return out
+
+
+async def drive_search_core(page, core, say, wait=None):
+    """พิมพ์แกนชื่อ (ไม่มีคำนำหน้า) ในช่องค้นหา Drive -> ไฟล์ทุกคำนำหน้าที่ชื่อตรงแกนนี้"""
+    wait = DRIVE_SEARCH_WAIT if wait is None else wait
+    await drive_open(page, DRIVE_SEARCH % _durl.quote(core), say)
+    t0 = time.time()
+    hits = []
+    while time.time() - t0 < wait:
+        await page.wait_for_timeout(600)
+        hits = await page.evaluate(JS_DRIVE_HITS, core.lower())
+        if drive_hits_named(hits, core):
+            await page.wait_for_timeout(1500)            # ผลอาจทยอยขึ้น — อ่านอีกรอบให้ครบ
+            hits = await page.evaluate(JS_DRIVE_HITS, core.lower())
+            break
+        try:
+            body = await page.evaluate('() => (document.body && document.body.innerText || "").slice(0, 20000)')
+        except Exception:
+            body = ''
+        if time.time() - t0 > 3 and any(x in body for x in DRIVE_NO_RESULT):
+            break
+    return drive_hits_named(hits, core)
+
+
+async def drive_search(page, stem, say, wait=None, char=None):
+    """แกนชื่อรูป -> ไฟล์ที่ใช้ [(id, ชื่อ, วันที่แก้ไข)]
+    ลองแกนแบบเติม 0 ก่อน แล้วค่อยแบบอื่น (drive_stem_alts) · แต่ละแกน: all_ ก่อน → ไม่มีค่อยใช้ของตัวละคร
+    char = {'abbr': ตัวย่อ, 'ask': fn(แกน, [ตัวย่อที่เจอ]) -> ตัวย่อ/''} — ยังไม่รู้ตัวย่อ = ถามผู้ใช้ (ครั้งเดียวต่อรอบ)"""
+    char = char if char is not None else {}
+    for i, s_ in enumerate(drive_stem_alts(stem)):
+        found = await drive_search_core(page, s_, say, wait)
+        if not found:
+            continue
+        cands, why = drive_choose(found, char.get('abbr', ''))
+        if why == 'ask' and char.get('ask') and not char.get('asked'):
+            char['asked'] = True
+            char['abbr'] = (char['ask'](s_, drive_prefixes(found)) or '').strip().lower()
+            cands, why = drive_choose(found, char['abbr'])
+        if why == 'ask':
+            say('☁ %s มีแต่รูปของตัวละคร (%s) — ไม่ได้บอกตัวย่อตัวละคร เลยไม่ใส่' % (s_, ', '.join(drive_prefixes(found))))
+            return []
+        if why == 'nochar':
+            say('☁ %s ไม่มีรูปของตัวละคร “%s” (มีของ %s)' % (s_, char.get('abbr'), ', '.join(drive_prefixes(found))))
+            return []
+        if i:
+            say('☁ เจอชื่อแบบอื่น: %s (ไม่ใช่ %s)' % (s_, stem))
+        if why == 'char':
+            say('☁ %s ใช้รูปของตัวละคร: %s' % (s_, cands[0][1]))
+        return cands
     return []
 
 
@@ -27927,7 +28011,8 @@ def drive_pics_ask(app):
     box = {'v': None}
     tk.Label(top, text='ลิงก์โฟลเดอร์รูปไอเทมบน Google Drive', bg=C['bg'], fg=C['fg'],
              font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
-    tk.Label(top, text='เครื่องมือจะเปิดลิงก์นี้ แล้วพิมพ์ชื่อรูป all_<fdPosition>_<fdItemKind> (เช่น all_250_4979) ในช่องค้นหา Drive ทีละรูป\n'
+    tk.Label(top, text='เครื่องมือจะเปิดลิงก์นี้ แล้วพิมพ์ชื่อรูป <fdPosition>_<fdItemKind> (เช่น 250_4979 · ไอเทมสวมใส่ = acchead_004) ในช่องค้นหา Drive ทีละรูป\n'
+                       'ใช้ all_ ก่อน · มีแต่รูปของตัวละคร (bd_ / dn_ …) จะถามตัวย่อตัวละครครั้งเดียว\n'
                        'แล้วใส่ให้แถวที่ยังไม่มีรูป · ครั้งแรกต้องล็อกอินบัญชีที่เข้าโฟลเดอร์นี้ได้ ในหน้าต่าง Chrome ที่เปิดขึ้น',
              bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), justify='left').pack(anchor='w', padx=16)
     e = app._entry(top, width=70)
@@ -27958,6 +28043,66 @@ def drive_pics_ask(app):
         pass
     e.focus_set()
     top.wait_window()
+    return box['v']
+
+
+def drive_char_ask(app, core, pres):
+    """ไม่เจอรูป all_<แกน> แต่มีของตัวละคร -> ถามตัวย่อตัวละคร (ใส่ตัวที่ตอบล่าสุดไว้ให้) · คืน '' = ข้าม"""
+    prefs = getattr(app, 'prefs', None)
+    if prefs is None:
+        prefs = app.prefs = {}
+    top = tk.Toplevel(app.root)
+    top.title('☁ ใส่รูปจาก Drive — ตัวย่อตัวละคร')
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    try:
+        dlg_front(top)
+    except Exception:
+        pass
+    box = {'v': ''}
+    tk.Label(top, text='ตัวย่อตัวละครของไอเทมชุดนี้คืออะไร?', bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    tk.Label(top, text='ไม่เจอรูป all_%s — แต่มีรูปของตัวละคร: %s\n'
+                       'ใส่ตัวย่อ (เช่น พาด้า = bd) แล้วรูปไอเทมของตัวละครในรอบนี้จะใช้ตัวย่อนี้ทั้งหมด (ถามครั้งเดียว)'
+             % (core, ', '.join(pres[:20]) + (' …' if len(pres) > 20 else '')),
+             bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), justify='left').pack(anchor='w', padx=16)
+    e = app._entry(top, width=20)
+    last = str(prefs.get(DRIVE_CHAR_PREF) or '')
+    e.insert(0, last if last in pres else '')
+    e.pack(anchor='w', padx=16, pady=8, ipady=3)
+    quick = tk.Frame(top, bg=C['bg'])
+    quick.pack(fill='x', padx=16)
+    for p_ in pres[:16]:
+        app._btn(quick, p_, lambda v=p_: (e.delete(0, 'end'), e.insert(0, v))).pack(side='left', padx=(0, 4))
+    err = tk.Label(top, text='', bg=C['bg'], fg=C['err'], font=('Segoe UI', 9))
+    err.pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', padx=16, pady=(4, 14))
+
+    def ok():
+        v = e.get().strip().lower().rstrip('_')
+        if not re.fullmatch(r'[a-z0-9]{1,10}', v):
+            return err.config(text='ตัวย่อเป็นตัวอักษร/ตัวเลขสั้นๆ เช่น bd')
+        prefs[DRIVE_CHAR_PREF] = v
+        try:
+            save_prefs(prefs)
+        except Exception:
+            pass
+        box['v'] = v
+        top.destroy()
+    app._btn(bar, 'ใช้ตัวย่อนี้', ok, primary=True).pack(side='right', ipadx=12, ipady=3)
+    app._btn(bar, 'ข้าม (ไม่ใส่รูปของตัวละคร)', top.destroy).pack(side='right', padx=(0, 8), ipadx=10, ipady=3)
+    e.bind('<Return>', lambda ev: ok())
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    e.focus_set()
+    top.wait_window()
+    try:
+        app.log('☁ ตัวย่อตัวละคร: %s' % (box['v'] or 'ข้าม — ไม่ใส่รูปของตัวละคร'), 'INFO')
+    except Exception:
+        pass
     return box['v']
 
 
@@ -28011,6 +28156,13 @@ def drive_pics_thread(app, fid, todo, q):
     def say(t):
         q.put(('log', t, 'INFO'))
 
+    def ask(core, pres):                                          # v1.16.2 ถามตัวย่อตัวละคร — หน้าจอหลักเป็นคนถาม (คิว DRIVE_ASKQ)
+        box, ev = {}, threading.Event()
+        DRIVE_ASKQ.put((core, pres, box, ev))
+        ev.wait(900)
+        return box.get('v') or ''
+    char = {'abbr': '', 'ask': ask}
+
     async def work():
         kw = dict(launch_kwargs(False))
         kw['ignore_default_args'] = ['--enable-automation']        # ให้ Google ยอมให้ล็อกอินในหน้าต่างนี้
@@ -28026,7 +28178,7 @@ def drive_pics_thread(app, fid, todo, q):
                         break
                     q.put(('prog', k - 1, len(want), st))
                     say('☁ ค้นหา %s ใน Drive… (%d/%d)' % (st, k, len(want)))
-                    cands = await drive_search(page, st, say)
+                    cands = await drive_search(page, st, say, char=char)
                     res['idx'] += len(cands)
                     if not cands:
                         say('☁ ไม่เจอ %s ในผลค้นหา' % st)
@@ -31034,6 +31186,306 @@ def wr_cond_install():
 
 
 wr_cond_install()
+
+
+# ============================================================================
+#  [31] ตัวช่วยหน้าจอ (v1.16.2) — ของใหม่ ไม่เปลี่ยนการทำงานเดิม
+#      · คิวถามตัวย่อตัวละคร (☁ ใส่รูปจาก Drive): เธรดค้นรูปฝากคำถามไว้ หน้าจอหลักเป็นคนเปิดหน้าต่างถาม (Tk แตะได้เฉพาะเธรดหลัก)
+#      · แป้นพิมพ์ภาษาไทย: Ctrl+C / Ctrl+V / Ctrl+X / Ctrl+A ใช้ได้ในทุกช่องพิมพ์ (เดิมต้องสลับเป็นภาษาอังกฤษก่อน)
+#        Windows ส่งปุ่มเป็นตัวไทย (Ctrl+แ) แทน Ctrl+V — ดูจากรหัสปุ่มบนคีย์บอร์ดแทน
+#      · คลิกขวาที่ช่องพิมพ์ = เมนู ตัด / คัดลอก / วาง / เลือกทั้งหมด
+# ============================================================================
+DRIVE_ASKQ = queue.Queue()
+KEYFIX = {'on': sys.platform == 'win32'}
+KEYFIX_VK = {86: 'paste', 67: 'copy', 88: 'cut', 65: 'all'}         # รหัสปุ่ม V C X A บน Windows (ไม่ขึ้นกับภาษา)
+
+
+def drive_askq_poll(app):
+    try:
+        while True:
+            core, pres, box, ev = DRIVE_ASKQ.get_nowait()
+            try:
+                box['v'] = drive_char_ask(app, core, pres)
+            except Exception:
+                box['v'] = ''
+            ev.set()
+    except queue.Empty:
+        pass
+    try:
+        app.root.after(250, lambda: drive_askq_poll(app))
+    except Exception:
+        pass
+
+
+def _keyfix_edit(w):
+    return isinstance(w, (tk.Entry, tk.Text, tk.Spinbox, ttk.Entry))
+
+
+def keyfix_do(w, act):
+    """ตัด/คัดลอก/วาง/เลือกทั้งหมด ในช่องพิมพ์ w"""
+    if act == 'all':
+        if isinstance(w, tk.Text):
+            w.tag_add('sel', '1.0', 'end-1c')
+            w.mark_set('insert', 'end-1c')
+        else:
+            w.select_range(0, 'end')
+            w.icursor('end')
+    else:
+        w.event_generate('<<%s>>' % act.capitalize())
+
+
+def keyfix_key(ev):
+    """Ctrl+ปุ่ม ตอนแป้นเป็นภาษาไทย: ชื่อปุ่มเป็นตัวไทย ทำให้ Ctrl+V เดิมไม่ทำงาน -> ดูรหัสปุ่มแล้วสั่งเอง"""
+    if not KEYFIX['on'] or not _keyfix_edit(ev.widget):
+        return None
+    ks = str(ev.keysym or '')
+    if len(ks) == 1 and ks.isascii():
+        return None                                         # แป้นอังกฤษ = ปล่อยให้ทำงานแบบเดิม
+    try:
+        act = KEYFIX_VK.get(int(ev.keycode or 0))
+    except Exception:
+        act = None
+    if not act:
+        return None
+    try:
+        keyfix_do(ev.widget, act)
+    except Exception:
+        return None
+    return 'break'
+
+
+def keyfix_menu(ev):
+    w = ev.widget
+    if not _keyfix_edit(w):
+        return None
+    try:
+        ro = str(w.cget('state')) in ('disabled', 'readonly')
+    except Exception:
+        ro = False
+    m = tk.Menu(w, tearoff=0)
+    for lbl, act, ok in (('ตัด', 'cut', not ro), ('คัดลอก', 'copy', True), ('วาง', 'paste', not ro), ('เลือกทั้งหมด', 'all', True)):
+        m.add_command(label=lbl, state='normal' if ok else 'disabled', command=lambda a=act: keyfix_do(w, a))
+    try:
+        w.focus_set()
+        m.tk_popup(ev.x_root, ev.y_root)
+    finally:
+        try:
+            m.grab_release()
+        except Exception:
+            pass
+    return 'break'
+
+
+def keyfix_install():
+    if getattr(App._build_ui, '_keyfix', False):
+        return
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            self.root.bind_all('<Control-KeyPress>', keyfix_key, add='+')
+            for cls in ('Entry', 'TEntry', 'Text', 'Spinbox'):
+                self.root.bind_class(cls, '<Button-3>', keyfix_menu, add='+')
+            self.root.after(500, lambda: drive_askq_poll(self))
+        except Exception as ex:
+            try:
+                self.log('ตั้งตัวช่วยคีย์บอร์ดไทย / คลิกขวา ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return r
+    build._keyfix = True
+    App._build_ui = build
+
+
+keyfix_install()
+
+
+# ============================================================================
+#  [32] แท็บ Item Code — ชีทที่มีโค้ด Fix อยู่แล้ว (เช่น “Item code: MERRYCHRISTMASTR”) แต่ไม่มีกล่อง “โค้ดจำนวน N โค้ด” (v1.16.3)
+#      ผู้ใช้: ชีททำไม่ตามแบบเดิม เครื่องมือเลยจับไม่ได้ (นำเข้าแล้วได้ 0 โค้ด) → ให้สร้างแบบ Fix Codes ได้ ที่เหลือเหมือนเดิม
+#      ตัวอ่านเดิมไม่แตะ — ตารางที่ตัวเดิมข้าม (ไม่มีจำนวนโค้ด) แต่เหนือตารางมีโค้ด = อ่านด้วยตัวนี้
+#        โค้ด: ช่องเดียว “Item code: XXX” / “Code: XXX” / “โค้ด: XXX” หรือป้าย + ช่องข้างๆ (แบบเดิม)
+#        จำนวน: “โค้ดจำนวน N” ในชีทส่วนของตารางนี้ · “ไม่จำกัด” = ไม่จำกัด · ไม่บอก = ไม่จำกัด (⚠)
+#        เวลา: ป้าย Start/End/เริ่ม/สิ้นสุด ที่ไหนก็ได้ในส่วนของตารางนี้ + เวลาข้างๆ (12.00 น.)
+#        ปีย่อ พ.ศ. (พิมพ์ 69 → Excel เก็บ 1969) = แปลงเป็น 2026 ให้ + บอก (เหมือนแท็บสร้าง Event)
+#        ชื่อ: ชื่อกิจกรรมในชีท (ป้าย “ชื่อกิจกรรม”) + CODE · ไม่มีป้าย = ชื่อชีท + CODE
+# ============================================================================
+_GEN_FIX_CELL = re.compile(r'^\s*(?:item\s*code|master\s*code|fix\s*code|code|โค้ด|รหัส)\s*[:：]\s*([A-Za-z0-9_\-]{4,40})\s*$', re.I)
+_GEN_NAME_LBL = ('ชื่อกิจกรรม', 'ชื่ออีเว้นท์', 'ชื่ออีเวนท์', 'event name', 'eventname', 'ชื่อ event', 'event type')
+
+
+def gen_fix_year(ymd):
+    """ปีย่อ พ.ศ. ที่ Excel เก็บเป็น 19xx (69 → 1969) -> ค.ศ. (2026) · คืน (ymd, แปลงไหม)"""
+    if ymd and 1940 <= ymd[0] <= 1999:
+        y = ymd[0] + 57                          # 1969 = พ.ศ. 2569 = ค.ศ. 2026
+        if datetime.now().year - 2 <= y <= datetime.now().year + 3:
+            return (y, ymd[1], ymd[2]), True
+    return ymd, False
+
+
+def gen_fix_code_at(rows, r0, r1):
+    """หาโค้ด Fix ในแถว r0..r1-1 -> (โค้ด, แถว) — ช่องเดียว “Item code: XXX” ก่อน แล้วค่อยป้าย + ช่องข้างๆ"""
+    cell = lambda r, c: (rows[r][c] if 0 <= r < len(rows) and rows[r] and c < len(rows[r]) else None)
+    for r in range(r1 - 1, r0 - 1, -1):                 # ใกล้ตารางก่อน
+        for c, v in enumerate(rows[r] or []):
+            t = clean_text(v)
+            if not t:
+                continue
+            m = _GEN_FIX_CELL.match(t)
+            if m and re.sub(r'[\s_\-]+', '', m.group(1).lower()) not in _GEN_CODE_NOT:
+                return m.group(1), r
+            if re.sub(r'\s+', '', t.lower()).rstrip(':') in ('itemcode', 'mastercode', 'fixcode', 'โค้ด'):
+                # ป้ายเดี่ยว “CODE” ไม่นับ — นั่นคือชีท Master Code ของแท็บ WR Master
+                for rr, cc in ((r, c + 1), (r, c + 2), (r + 1, c)):
+                    x = clean_text(cell(rr, cc))
+                    if x and src_int(x) is None and re.fullmatch(r'[A-Za-z0-9_\-]{4,40}', x) \
+                            and re.sub(r'[\s_\-]+', '', x.lower()) not in _GEN_CODE_NOT:
+                        return x, r
+    return '', None
+
+
+def gen_fix_tables(rows, sheet_name, skip_rows=()):
+    """ตารางที่ตัวอ่านเดิมข้าม แต่มีโค้ด Fix อยู่เหนือตาราง -> (codes, warns)"""
+    sheet_name = clean_text(sheet_name) or str(sheet_name or '')
+    out, warns = [], []
+    hdr = [i for i, row in enumerate(rows) if any('fditemnum' in str(c).lower() for c in (row or []))]
+    cell = lambda r, c: (rows[r][c] if 0 <= r < len(rows) and rows[r] and c < len(rows[r]) else None)
+    for bi, hr in enumerate(hdr):
+        if hr + 1 in skip_rows:
+            continue
+        kindc = next(j for j, c in enumerate(rows[hr]) if 'fditemnum' in str(c).lower())
+        top = hdr[bi - 1] + 1 if bi > 0 else 0
+        code, cr = gen_fix_code_at(rows, max(top, hr - 4), hr)
+        if not code:
+            continue                                     # ไม่มีโค้ดเหนือตาราง = ไม่ใช่แบบนี้
+        nxt = hdr[bi + 1] if bi + 1 < len(hdr) else min(len(rows), hr + 25)
+        txt = lambda a, b: [(r, c, clean_text(v)) for r in range(a, b) for c, v in enumerate(rows[r] or [])
+                            if clean_text(v) and src_int(clean_text(v)) is None]
+        local = txt(top, hr)                               # ส่วนของตารางนี้ (เหนือตาราง)
+        texts = txt(0, hr)[::-1]                           # ทั้งชีทเหนือตาราง — ป้ายที่ใกล้ตารางที่สุดก่อน
+        low = ' | '.join(t.lower() for _, _, t in txt(top, nxt))
+        cnt = None
+        for _, _, t in local:
+            m = _GEN_COUNT.search(t)
+            if m:
+                cnt = int((m.group(1) or m.group(2)).replace(',', ''))
+                break
+        if cnt is None:                                    # หัวรางวัล “… (100รางวัล)” ติดตาราง
+            for r, c, t in txt(max(top, hr - 2), hr + 1):
+                m = re.search(r'\(\s*([\d,]+)\s*รางวัล\s*\)', t)
+                if m:
+                    cnt = int(m.group(1).replace(',', ''))
+                    break
+        unlimited = cnt is None
+        repeat = False if 'เติมซ้ำไม่ได้' in low else (True if 'เติมซ้ำได้' in low else None)
+
+        def find(labels):
+            for r, c, t in texts:
+                if t.lower().rstrip(':').strip() in labels:
+                    for rr, cc in ((r, c + 1), (r, c + 2), (r + 1, c), (r + 2, c)):
+                        ymd = wr_date(cell(rr, cc))
+                        if ymd:
+                            return ymd, rr, cc
+            return None, None, None
+        sy, sr, sc = find(_GEN_START)
+        ey, er, ec = find(_GEN_END)
+        st = en = None
+        if sy:
+            for cc in range(sc + 1, sc + 3):
+                st = _gen_time(cell(sr, cc), False)
+                if st:
+                    break
+        if ey:
+            for rr, cc in ((er, ec + 1), (er, ec + 2), (er + 1, ec)):
+                en = _gen_time(cell(rr, cc), True)
+                if en:
+                    break
+        fixed = []
+        sy, f1 = gen_fix_year(sy)
+        ey, f2 = gen_fix_year(ey)
+        if f1 or f2:
+            fixed.append('ปีในชีทเป็นปีย่อ พ.ศ. (Excel อ่านเป็น 19xx) → ใช้ ค.ศ. %d' % (sy or ey)[0])
+        start = '%04d-%02d-%02d %s' % (sy[0], sy[1], sy[2], st or '00:00:00') if sy else ''
+        end = '%04d-%02d-%02d %s' % (ey[0], ey[1], ey[2], en or '23:59:59') if ey else ''
+        # ---- เลข Bundle: ป้าย Bundle ใกล้ตาราง (ใต้/ขวา) · ไม่มีค่อยเลขซ้ายหัวตาราง ----
+        bid = None
+        for r in range(hr, max(top, hr - 4) - 1, -1):
+            for c, v in enumerate(rows[r] or []):
+                if clean_text(v).lower().rstrip(':') == 'bundle':
+                    for rr, cc in ((r + 1, c), (r + 2, c), (r, c + 1)):
+                        if src_int(cell(rr, cc)):
+                            bid = src_int(cell(rr, cc))
+                            break
+                if bid:
+                    break
+            if bid:
+                break
+        if not bid:
+            for c in range(kindc - 1, -1, -1):
+                if src_int(cell(hr, c)):
+                    bid = src_int(cell(hr, c))
+                    break
+        small = ''
+        if bid and int(bid) < 1000:                        # 200 = ราคา/จำนวน ไม่ใช่เลข Bundle (เลข Bundle 4 หลักขึ้นไป)
+            small, bid = str(bid), None
+        # ---- ชื่อ: ชื่อกิจกรรม + CODE ----
+        ev = ''
+        for r, c, t in texts:
+            if re.sub(r'\s+', ' ', t.lower()).rstrip(':').strip() in _GEN_NAME_LBL:
+                for cc in range(c + 1, c + 4):
+                    x = clean_text(cell(r, cc))
+                    if x:
+                        ev = x
+                        break
+            if ev:
+                break
+        n = len(out) + 1
+        name = ' '.join(x for x in ((ev or sheet_name), code) if x)
+        words = [w.lower() for w in re.findall(r'[A-Za-z0-9]+', re.sub(r'\([^)]*\)', ' ', sheet_name))]
+        words = [w for w in words if w not in _MONTH_WORDS]
+        slug = gen_slug(sheet_name, sy, n) if words else '-'.join(x for x in (
+            code.lower(), _WR_MONTH[sy[1] - 1].lower() if sy else '', str(n)) if x)
+        cap = '' if unlimited else str(cnt + GEN_SPARE)
+        d = {'kind': 'gen', 'code': code, 'slug': slug, 'name': name, 'title': '',
+             'sheet': sheet_name, 'row': hr + 1, 'start': start, 'end': end,
+             'limit': '' if unlimited else str(cnt), 'cap': cap, 'unlimited': unlimited, 'gen_count': cap,
+             'per_user': cap if (repeat and cap) else '1', 'repeat': repeat, 'code_type': 'Fix Codes',
+             'bundle': bid or '', 'fix_only': True}
+        where = '%s "%s" (หัวตารางแถว %d)' % (sheet_name, code, hr + 1)
+        for f in fixed:
+            warns.append(where + ': ' + f)
+        if unlimited and 'ไม่จำกัด' not in low:
+            warns.append(where + ': ไม่เจอจำนวนโค้ด / “ไม่จำกัด” ในชีท -> ใส่ไม่จำกัด')
+        if not start or not end:
+            warns.append(where + ': ไม่เจอวันเริ่ม/สิ้นสุด — ต้องใส่เอง')
+        if not bid:
+            warns.append(where + ': ไม่เจอเลข Bundle (ใต้ป้าย Bundle) — ต้องใส่เอง'
+                         + (' (เลข %s ซ้ายหัวตารางน่าจะเป็นราคา/จำนวน ไม่ได้ใช้)' % small if small else ''))
+        out.append(d)
+    return out, warns
+
+
+_parse_gen_sheet0 = parse_gen_sheet
+
+
+def parse_gen_sheet_v163(rows, sheet_name):
+    """ตัวอ่านเดิม + ตารางโค้ด Fix ที่ไม่มีจำนวนโค้ด (ตัวเดิมข้าม) — เรียงตามแถวในชีท"""
+    out, warns = _parse_gen_sheet0(rows, sheet_name)
+    try:
+        if parse_code_sheet(rows, sheet_name)[0]:           # ชีท Master Code (ป้าย CODE) = งานของแท็บ WR Master ไม่ยุ่ง
+            return out, warns
+    except Exception:
+        pass
+    more, w2 = gen_fix_tables(rows, sheet_name, {d.get('row') for d in out})
+    if not more:
+        return out, warns
+    allc = sorted(out + more, key=lambda d: d.get('row') or 0)
+    return allc, warns + w2
+
+
+parse_gen_sheet = parse_gen_sheet_v163
+GenImportDialog.HINT = GenImportDialog.HINT + ' · ไม่มีกล่องจำนวน แต่มี “Item code: XXX” เหนือตาราง = Fix Codes (ไม่บอกจำนวน = ไม่จำกัด)'
 
 
 if __name__ == '__main__':
