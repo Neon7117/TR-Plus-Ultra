@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.4: 🛍 สร้าง Product — อ่านเวลาแบบไทย (30 ธ.ค. 2569 เวลา 12.00น.) · ป้าย “Point” = Dream Point · ช่องเวลาในหน้าแก้ไขพิมพ์แบบไหนก็ได้ (ไม่ได้ล็อกเวลา) · ปุ่ม 🔗 วางลิงก์ชีท
 V1.16.3: 🎲 Item Code — ชีทที่มีโค้ด Fix อยู่แล้ว (“Item code: MERRYCHRISTMASTR”) แต่ไม่มีกล่อง “โค้ดจำนวน N โค้ด” อ่านได้แล้ว = Fix Codes · ไม่บอกจำนวน/“ไม่จำกัด” = ไม่จำกัด · ปีย่อ พ.ศ. (1969) แปลงให้ · ตัวอ่านเดิมไม่แตะ
 V1.16.2: ☁ ใส่รูปจาก Drive — ค้นด้วยชื่อแกน (ไม่ใส่ all_) · ไอเทมสวมใส่ใช้ชื่อโฟลเดอร์ (acchead_004) · มี all_ ใช้ก่อน ไม่มีค่อยใช้ของตัวละคร — ถามตัวย่อตัวละครครั้งเดียว (พาด้า = bd) · แป้นภาษาไทยก็ Ctrl+C/V/X/A ได้ + คลิกขวาวาง
 V1.16.1: ✍ ใส่เลขลงชีท — ชื่อแท็บมี ' (เช่น “[Dec] Santa's Magic Number”) หาเจอแล้ว: ไฟล์ .xlsx ที่ Google ส่งออกตัด ' ทิ้งด้วย (“Dec Santas Magic Number”) · เพิ่มตัวสำรองเทียบเฉพาะตัวอักษร/ตัวเลข
@@ -15359,10 +15360,10 @@ class OungProductTab(OungTab):
             return
         ok = pd_dt_ok(txt)
         if not ok:
-            self.lbl_time[kind].config(text='⚠ รูปแบบ YYYY-MM-DD HH:MM:SS', fg=C['err'])
+            self.lbl_time[kind].config(text='⚠ อ่านวัน-เวลาไม่ออก (เช่น 2026-12-30 12:00 · 30/12/2026 12.00)', fg=C['err'])
             return
         if kind == 'end':
-            ok = wr_end_fix(txt if not re.search(r':\d{2}:\d{2}', txt) else ok)  # 23:59 -> 23:59:59
+            ok = wr_end_fix(ok[:16] if (dt_loose(txt) or (0,) * 6)[5] is None else ok)  # 23:59 -> 23:59:59
             ok = pd_dt_ok(ok) or ok
         self.st['%s_mode' % kind] = 'custom'
         self.st[kind] = ok
@@ -19482,8 +19483,8 @@ class ShopTab:
                   ('เลข Bundle', 'bundle', 14),
                   ('จำกัดการซื้อ (ตัวเลข = PLAYER กี่ครั้ง · หรือ “ไม่จำกัด”)', 'limit', 14),
                   ('ลำดับการแสดง (ตัวเลข · เว้นว่าง = 1)', 'order', 8),
-                  ('เวลาเริ่มขายตามชีท (YYYY-MM-DD HH:MM:SS)', 'start_sheet', 22),
-                  ('เวลาหยุดขาย (YYYY-MM-DD HH:MM:SS)', 'end', 22))
+                  ('เวลาเริ่มขายตามชีท (เช่น 2026-12-30 12:00 · 30/12/2026 12.00)', 'start_sheet', 22),
+                  ('เวลาหยุดขาย (พิมพ์วัน-เวลาแบบไหนก็ได้)', 'end', 22))
         ents = {}
         for r, (lbl, k, w) in enumerate(fields):
             tk.Label(body, text=lbl, bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), anchor='w').grid(
@@ -19545,12 +19546,12 @@ class ShopTab:
             v = {k: e.get().strip() for k, e in ents.items()}
             for k, nm in (('start_sheet', 'เวลาเริ่มขาย'), ('end', 'เวลาหยุดขาย')):
                 if v[k] and not pd_dt_ok(v[k]):
-                    err.config(text='%s ต้องเป็นแบบ 2026-11-24 23:59:59' % nm)
+                    err.config(text='%s อ่านไม่ออก — %s' % (nm, DT_HINT))
                     return
             if v.get('order') and not re.fullmatch(r'\d+', v['order']):
                 err.config(text='ลำดับการแสดงต้องเป็นตัวเลข — เว้นว่าง = 1')
                 return
-            if v['end'] and not re.search(r':\d{2}:\d{2}', v['end']):
+            if v['end'] and not re.search(r':\d{2}:\d{2}', v['end']) and (dt_loose(v['end']) or (0,) * 6)[5] is None:
                 v['end'] = wr_end_fix(pd_dt_ok(v['end'])[:16])        # 23:59 -> 23:59:59
             v['end'] = pd_dt_ok(v['end']) or ''
             v['start_sheet'] = pd_dt_ok(v['start_sheet']) or ''
@@ -21451,7 +21452,7 @@ class CibTab:
         def _save():
             v = {k: e.get().strip() for k, e in ents.items()}
             if v['end'] and not pd_dt_ok(v['end']):
-                err.config(text='วันที่สิ้นสุดต้องเป็นแบบ 2026-12-09 23:59:59')
+                err.config(text='วันที่สิ้นสุดอ่านไม่ออก — ' + DT_HINT)
                 return
             v['end'] = pd_dt_ok(v['end']) or ''
             bad = [k for k in work.values() if k and not re.fullmatch(r'\d+', k)]
@@ -23902,7 +23903,7 @@ class EvtTab:
             v = {k: e.get().strip() for k, e in ents.items()}
             for k in ('act_start', 'act_end', 'start', 'end'):
                 if v[k] and not pd_dt_ok(v[k]):
-                    err.config(text='วันที่ต้องเป็นแบบ 2026-11-11 12:00:00')
+                    err.config(text='วันที่อ่านไม่ออก — ' + DT_HINT)
                     return
                 v[k] = pd_dt_ok(v[k]) or ''
             for k in ('plim', 'rlim', 'total'):
@@ -31486,6 +31487,256 @@ def parse_gen_sheet_v163(rows, sheet_name):
 
 parse_gen_sheet = parse_gen_sheet_v163
 GenImportDialog.HINT = GenImportDialog.HINT + ' · ไม่มีกล่องจำนวน แต่มี “Item code: XXX” เหนือตาราง = Fix Codes (ไม่บอกจำนวน = ไม่จำกัด)'
+
+
+# ============================================================================
+#  [33] 🛍 สร้าง Product — อ่านเวลาแบบไทย + “Point” = Dream Point + วางลิงก์ชีท + ช่องเวลาพิมพ์แบบไหนก็ได้ (v1.16.4)
+#      ผู้ใช้ (ไฟล์ [Dec] Dream Up ชีท รายเดือน TR-Step Promotion):
+#        Start “30 ธ.ค. 2569 เวลา 12.00น. (เที่ยงวัน)” · End “14 ม.ค. 2570 เวลา 11:59น. (ก่อนเที่ยงวัน)” = อ่านไม่ออก
+#        ป้าย “Point” = Dream Point · ให้ใส่ลิงก์ชีทได้ (ไม่ต้องโหลดไฟล์เอง)
+#        หน้าแก้ไข: “ต้องเป็นแบบ 2026-11-24 23:59:59” ทำให้เข้าใจว่าเวลาถูกล็อกไว้ — จริงๆ คือรูปแบบ
+#          → พิมพ์รูปแบบไหนก็ได้ (2026-12-30 12:00 · 30/12/2026 12.00 · 30 ธ.ค. 2569 12:00 · 2027-01-14 11:5959 …) แล้วแปลงให้
+#      ตัวอ่าน/ตัวตรวจเดิมไม่แก้ — ห่อ: ตัวเดิมอ่านได้ = ใช้ของเดิม · อ่านไม่ได้ค่อยลองตัวใหม่
+# ============================================================================
+_DT_MON = {}
+for _i, _al in enumerate((('jan', 'january', 'มกราคม', 'ม.ค', 'มค'), ('feb', 'february', 'กุมภาพันธ์', 'ก.พ', 'กพ'),
+                          ('mar', 'march', 'มีนาคม', 'มี.ค', 'มีค'), ('apr', 'april', 'เมษายน', 'เม.ย', 'เมย'),
+                          ('may', 'พฤษภาคม', 'พ.ค', 'พค'), ('jun', 'june', 'มิถุนายน', 'มิ.ย', 'มิย'),
+                          ('jul', 'july', 'กรกฎาคม', 'ก.ค', 'กค'), ('aug', 'august', 'สิงหาคม', 'ส.ค', 'สค'),
+                          ('sep', 'sept', 'september', 'กันยายน', 'ก.ย', 'กย'), ('oct', 'october', 'ตุลาคม', 'ต.ค', 'ตค'),
+                          ('nov', 'november', 'พฤศจิกายน', 'พ.ย', 'พย'), ('dec', 'december', 'ธันวาคม', 'ธ.ค', 'ธค')), 1):
+    for _a in _al:
+        _DT_MON[_a] = _i
+_DT_MON_RX = '|'.join(re.escape(k) for k in sorted(_DT_MON, key=len, reverse=True))
+
+
+def _dt_year(y):
+    y = int(y)
+    if y < 100:                                   # ปีย่อ: 69 = พ.ศ. 2569 = 2026 · 26 = ค.ศ. 2026
+        y = (2500 + y - 543) if y >= 50 else 2000 + y
+    elif y > 2400:
+        y -= 543
+    return y
+
+
+def dt_loose(s):
+    """วัน-เวลาที่คนพิมพ์/ชีทเขียน (รูปแบบไหนก็ได้) -> (ปี, เดือน, วัน, ชม, นาที, วินาที|None) หรือ None
+    รับ: 2026-12-30 12:00 · 2026-12-30-12:00:00 · 30/12/2026 12.00 · 30.12.69 · 30 ธ.ค. 2569 เวลา 12.00น. (เที่ยงวัน)
+         30 ธันวาคม 2569 · 30 Dec 2026 · 2027-01-14 11:5959 (ลืม :) — ไม่มีเวลา = ชม/นาที None"""
+    t = re.sub(r'\([^)]*\)', ' ', clean_text(s) or str(s or ''))
+    t = t.replace('น.', ' ').replace('เวลา', ' ').replace(',', ' ')
+    t = re.sub(r'\s+', ' ', t).strip()
+    if not t:
+        return None
+    y = mo = d = None
+    m = re.search(r'(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})', t)
+    if m:
+        y, mo, d = _dt_year(m.group(1)), int(m.group(2)), int(m.group(3))
+    if y is None:
+        m = re.search(r'(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})(?!\d)', t)
+        if m:
+            d, mo, y = int(m.group(1)), int(m.group(2)), _dt_year(m.group(3))
+    if y is None:
+        m = re.search(r'(\d{1,2})\s*(' + _DT_MON_RX + r')\.?\s*(\d{4}|\d{2})(?!\d)', t, re.I)
+        if m:
+            d, mo, y = int(m.group(1)), _DT_MON[m.group(2).lower()], _dt_year(m.group(3))
+    if y is None:
+        return None
+    try:
+        datetime(y, mo, d)
+    except ValueError:
+        return None
+    rest = t[m.end():]
+    tm = re.search(r'(?<!\d)(\d{1,2})\s*[:.]\s*(\d{2})(?:\s*[:.]?\s*(\d{2}))?(?!\d)', rest)
+    if not tm:
+        return (y, mo, d, None, None, None)
+    h, mi = int(tm.group(1)), int(tm.group(2))
+    se = int(tm.group(3)) if tm.group(3) else None
+    if h > 23 or mi > 59 or (se is not None and se > 59):
+        return None
+    return (y, mo, d, h, mi, se)
+
+
+_pd_dt_ok0 = pd_dt_ok
+
+
+def pd_dt_ok_v164(s):
+    """ตัวเดิม (YYYY-MM-DD HH:MM[:SS]) ก่อน · ไม่ได้ค่อยอ่านแบบไหนก็ได้ (ต้องมีทั้งวันที่และเวลา) -> 'YYYY-MM-DD HH:MM:SS'"""
+    r = _pd_dt_ok0(s)
+    if r or not str(s or '').strip():
+        return r
+    x = dt_loose(s)
+    if not x or x[3] is None:
+        return ''
+    return '%04d-%02d-%02d %02d:%02d:%02d' % (x[0], x[1], x[2], x[3], x[4], x[5] or 0)
+
+
+pd_dt_ok = pd_dt_ok_v164
+_shop_dt0 = shop_dt
+
+
+def shop_dt_v164(v, end=False):
+    """ตัวเดิมก่อน · อ่านไม่ออกค่อยลองแบบเดือนไทย/อังกฤษ/ปีย่อ (30 ธ.ค. 2569 เวลา 12.00น.)
+    กติกาเดิม: เริ่มไม่มีเวลา = 00:00:00 · หยุดไม่มีเวลา = 23:59:59 · หยุดไม่มีวินาที = :59"""
+    r = _shop_dt0(v, end)
+    if r or v is None or isinstance(v, datetime):
+        return r
+    x = dt_loose(v)
+    if not x:
+        return ''
+    y, mo, d, h, mi, se = x
+    if h is None:
+        return ('%04d-%02d-%02d 23:59:59' if end else '%04d-%02d-%02d 00:00:00') % (y, mo, d)
+    if end:
+        return wr_end_fix('%04d-%02d-%02d %02d:%02d%s' % (y, mo, d, h, mi, (':%02d' % se) if se is not None else ''))
+    return '%04d-%02d-%02d %02d:%02d:%02d' % (y, mo, d, h, mi, se or 0)
+
+
+shop_dt = shop_dt_v164
+for _k in ('point', 'points', 'พอยต์', 'พอยท์', 'ราคาpoint'):
+    _SHOP_LBL.setdefault(_k, 'dp')                # ผู้ใช้: ป้าย “Point” = Dream Point
+_shop_parse_rows0 = shop_parse_rows
+_SHOP_PT_KEYS = ('point', 'points', 'พอยต์', 'พอยท์', 'ราคาpoint')
+
+
+def shop_parse_rows_v164(rows, sheet):
+    """ป้าย “Point” = Dream Point — ยกเว้นชีทที่พูดถึง Wallet Point (ตัวอย่างเกมอื่น เช่น FOW) = ไม่เดา ใช้กติกาเดิม"""
+    other = any(isinstance(v, str) and 'walletpoint' in _hkey(v) for row in rows for v in (row or []))
+    if not other:
+        return _shop_parse_rows0(rows, sheet)
+    saved = {k: _SHOP_LBL.pop(k) for k in _SHOP_PT_KEYS if k in _SHOP_LBL}
+    try:
+        return _shop_parse_rows0(rows, sheet)
+    finally:
+        _SHOP_LBL.update(saved)
+
+
+shop_parse_rows = shop_parse_rows_v164
+DT_HINT = 'พิมพ์วันที่ + เวลา แบบไหนก็ได้ เช่น 2026-12-30 12:00 · 30/12/2026 12.00 · 30 ธ.ค. 2569 12:00 (ไม่ได้ล็อกเวลาไว้)'
+
+
+# ---- 🔗 วางลิงก์ชีท (แท็บสร้าง Product) ----
+def sheet_link_ask(app, title, pref):
+    """ถามลิงก์ Google Sheet (จำลิงก์ล่าสุดไว้) -> sid หรือ None"""
+    prefs = getattr(app, 'prefs', None)
+    if prefs is None:
+        prefs = app.prefs = {}
+    top = tk.Toplevel(app.root)
+    top.title(title)
+    top.configure(bg=C['bg'])
+    top.transient(app.root)
+    dlg_front(top)
+    box = {'v': None}
+    tk.Label(top, text='🔗 วางลิงก์ Google Sheet', bg=C['bg'], fg=C['fg'],
+             font=('Segoe UI', 11, 'bold')).pack(anchor='w', padx=16, pady=(14, 2))
+    tk.Label(top, text='เครื่องมือโหลดชีทให้เอง (ไม่ต้องดาวน์โหลดไฟล์) แล้วเปิดหน้าเลือกชีทเหมือนนำเข้าไฟล์',
+             bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), justify='left').pack(anchor='w', padx=16)
+    e = app._entry(top, width=70)
+    e.insert(0, prefs.get(pref) or '')
+    e.pack(fill='x', padx=16, pady=8, ipady=3)
+    err = tk.Label(top, text='', bg=C['bg'], fg=C['err'], font=('Segoe UI', 9))
+    err.pack(anchor='w', padx=16)
+    bar = tk.Frame(top, bg=C['bg'])
+    bar.pack(fill='x', padx=16, pady=(4, 14))
+
+    def ok():
+        sid = gsheet_id(e.get())
+        if not sid:
+            return err.config(text='ลิงก์ไม่ใช่ Google Sheet (ต้องเป็น docs.google.com/spreadsheets/d/…)')
+        prefs[pref] = e.get().strip()
+        try:
+            save_prefs(prefs)
+        except Exception:
+            pass
+        box['v'] = sid
+        top.destroy()
+    app._btn(bar, 'โหลดชีท', ok, primary=True).pack(side='right', ipadx=12, ipady=3)
+    app._btn(bar, 'ยกเลิก', top.destroy).pack(side='right', padx=(0, 8), ipadx=10, ipady=3)
+    e.bind('<Return>', lambda ev: ok())
+    try:
+        top.grab_set()
+    except Exception:
+        pass
+    e.focus_set()
+    top.wait_window()
+    return box['v']
+
+
+def sheet_link_run(app, what, sid, on_path):
+    """โหลดชีทด้วย Chrome ของเครื่องมือ (เหมือนออโต้) แล้วเรียก on_path(path) บนเธรดหลัก"""
+    app.c_running = True
+    q = queue.Queue()
+    app.log('🔗 %s: โหลดชีทจากลิงก์ (Chrome ของเครื่องมือ)…' % what, 'STEP')
+    threading.Thread(target=auto_sheet_thread, args=(app, sid, q), daemon=True).start()
+
+    def poll():
+        try:
+            while True:
+                it = q.get_nowait()
+                if it[0] == 'log':
+                    app.log(it[1], it[2])
+                elif it[0] == 'done':
+                    res = it[1]
+                    app.c_running = False
+                    if res.get('err') or not res.get('path'):
+                        app.log('🔗 %s: โหลดชีทไม่ได้ — %s' % (what, res.get('err') or '?'), 'ERR')
+                        return messagebox.showwarning('โหลดชีทไม่ได้', res.get('err') or 'โหลดชีทไม่ได้', parent=app.root)
+                    app.log('🔗 %s: โหลดชีทแล้ว → %s' % (what, os.path.basename(res['path'])), 'OK')
+                    return on_path(res['path'])
+        except queue.Empty:
+            pass
+        app.root.after(200, poll)
+    app.root.after(200, poll)
+
+
+SHOP_LINK_PREF = 'shop_sheet_url'
+
+
+def shop_link_import(app):
+    sh = getattr(app, 'shop', None)
+    if sh is None or sh.running:
+        return messagebox.showinfo('กำลังทำงาน', 'รอให้งานเสร็จก่อนนะ')
+    if chrome_held_ask(app, lambda: shop_link_import(app)):
+        return
+    if app.running or app.c_running or getattr(app, 'b_running', False) or getattr(app, 'w_running', False):
+        return messagebox.showinfo('กำลังทำงาน', 'มีงานอื่นใช้ Chrome อยู่ — รอให้เสร็จก่อนนะ')
+    sid = sheet_link_ask(app, '🔗 สร้าง Product — นำเข้าจากลิงก์ Google Sheet', SHOP_LINK_PREF)
+    if not sid:
+        return
+
+    def go(path):
+        with _AutoPatch(filedialog, 'askopenfilename', lambda *a, **k: path):
+            sh.open_file()
+    sheet_link_run(app, 'สร้าง Product', sid, go)
+
+
+def shop_link_install():
+    if getattr(App._build_ui, '_shoplink', False):
+        return
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        try:
+            sh = getattr(self, 'shop', None)
+            b = link_find_btn(sh.tab, '📂  นำเข้าไฟล์ชีท') if sh is not None else None
+            if b is None:
+                self.log('วางปุ่ม 🔗 วางลิงก์ชีท (สร้าง Product) ไม่ได้ — หาปุ่มเดิมไม่เจอ', 'WARN')
+            else:
+                w = self._btn(b.master, '🔗  วางลิงก์ชีท', lambda: shop_link_import(self))
+                w.pack(side='left', padx=(8, 0), ipadx=8, ipady=4, after=b)
+                self._shop_link_btn = w
+        except Exception as ex:
+            try:
+                self.log('วางปุ่ม 🔗 วางลิงก์ชีท (สร้าง Product) ไม่ได้: %s' % str(ex)[:80], 'WARN')
+            except Exception:
+                pass
+        return r
+    build._shoplink = True
+    App._build_ui = build
+
+
+shop_link_install()
 
 
 if __name__ == '__main__':
