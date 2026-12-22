@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.5: 🔗 วางลิงก์ชีท ครบทุกแท็บที่นำเข้าไฟล์ (ค้นหา / สร้าง Item / สร้าง Bundle / Item Code / สร้าง Event / Oung Machine / Check in Booster / หลักฐานเทส) · Check in Booster: 🗑 ล้างประวัติ
 V1.16.4: 🛍 สร้าง Product — อ่านเวลาแบบไทย (30 ธ.ค. 2569 เวลา 12.00น.) · ป้าย “Point” = Dream Point · ช่องเวลาในหน้าแก้ไขพิมพ์แบบไหนก็ได้ (ไม่ได้ล็อกเวลา) · ปุ่ม 🔗 วางลิงก์ชีท
 V1.16.3: 🎲 Item Code — ชีทที่มีโค้ด Fix อยู่แล้ว (“Item code: MERRYCHRISTMASTR”) แต่ไม่มีกล่อง “โค้ดจำนวน N โค้ด” อ่านได้แล้ว = Fix Codes · ไม่บอกจำนวน/“ไม่จำกัด” = ไม่จำกัด · ปีย่อ พ.ศ. (1969) แปลงให้ · ตัวอ่านเดิมไม่แตะ
 V1.16.2: ☁ ใส่รูปจาก Drive — ค้นด้วยชื่อแกน (ไม่ใส่ all_) · ไอเทมสวมใส่ใช้ชื่อโฟลเดอร์ (acchead_004) · มี all_ ใช้ก่อน ไม่มีค่อยใช้ของตัวละคร — ถามตัวย่อตัวละครครั้งเดียว (พาด้า = bd) · แป้นภาษาไทยก็ Ctrl+C/V/X/A ได้ + คลิกขวาวาง
@@ -31737,6 +31738,173 @@ def shop_link_install():
 
 
 shop_link_install()
+
+
+# ============================================================================
+#  [34] 🔗 วางลิงก์ชีท ครบทุกแท็บที่นำเข้าไฟล์ชีท + 🗑 ล้างประวัติ ในแท็บ Check in Booster (v1.16.5)
+#      ผู้ใช้: “Check in booster ให้ใส่ลิงก์ได้ แล้วก็ล้างประวัติด้วย · ฟังก์ชันไหนยังไม่มีให้ใส่ลิงก์ ปรับให้ใส่ได้”
+#      ลิงก์ → โหลดชีทด้วย Chrome ของเครื่องมือ (sheet_link_run ตัวเดียวกับแท็บสร้าง Product) → เรียกปุ่มนำเข้าเดิมของแท็บ
+#        (ช่องเลือกไฟล์ตอบไฟล์ที่โหลดให้ครั้งเดียว) → หน้าเลือกชีท/กติกาอ่านชีท = ของเดิมทุกอย่าง
+#      ช่องลิงก์: จำลิงก์ล่าสุดแยกตามแท็บ · แท็บที่ยังไม่เคยใส่ = เติมลิงก์ล่าสุดของแท็บออโต้ให้ก่อน (แก้ได้)
+#      WR Master (v1.16.0) / สร้าง Product (v1.16.4) มีอยู่แล้ว — ไม่แตะ
+# ============================================================================
+def _lnk_tab(name):
+    return lambda app: getattr(getattr(app, name, None), 'tab', None)
+
+
+def _lnk_open(name):
+    return lambda app: getattr(app, name).open_file()
+
+
+def _lnk_busy(name):
+    return lambda app: bool(getattr(getattr(app, name, None), 'running', False))
+
+
+# คีย์: (ชื่อที่โชว์, กล่องของแท็บ, ข้อความปุ่มนำเข้าเดิม, เรียกนำเข้าเดิม, แท็บนี้กำลังทำงานไหม)
+SHEET_LINKS = {
+    'search': ('ค้นหา', lambda app: app.tab_search, '📂  เลือกไฟล์', lambda app: app.pick_file(), lambda app: False),
+    'create': ('สร้าง Item', lambda app: app.tab_create, '📂  นำเข้าไฟล์ต้นฉบับ', lambda app: app.c_import(), lambda app: False),
+    'bundle': ('สร้าง Bundle', lambda app: app.tab_bundle, '📂  นำเข้าไฟล์ต้นฉบับ', lambda app: app.b_import(),
+               lambda app: bool(app._b_locked())),
+    'gen': ('Item Code', lambda app: app.tab_gen, '📂  นำเข้าไฟล์ต้นฉบับ', lambda app: app.gen.w_import(), lambda app: False),
+    'evt': ('สร้าง Event', _lnk_tab('evt'), '📂  นำเข้าไฟล์ชีท', _lnk_open('evt'), _lnk_busy('evt')),
+    'oung': ('Oung Machine › สร้าง Bundle', _lnk_tab('oung'), '📂  เปิดไฟล์ชีท', _lnk_open('oung'), _lnk_busy('oung')),
+    'oungp': ('Oung Machine › สร้าง Product', lambda app: getattr(getattr(app.oung, 'product', None), 'tab', None),
+              '📂  เปิดไฟล์ชีท', lambda app: app.oung.product.open_file(),
+              lambda app: bool(getattr(app.oung.product, 'running', False))),
+    'cib': ('Check in Booster', _lnk_tab('cib'), '📂  นำเข้าไฟล์ชีท', _lnk_open('cib'), _lnk_busy('cib')),
+    'ev': ('หลักฐานเทส', _lnk_tab('ev'), '📂  นำเข้าไฟล์ชีท', _lnk_open('ev'), lambda app: False),
+}
+
+
+def sheet_link_open(fn, path):
+    """เรียกปุ่มนำเข้าเดิม โดยช่องเลือกไฟล์ตอบ path ให้ครั้งแรกครั้งเดียว (ช่องเลือกไฟล์อื่นหลังจากนั้น = ของจริง)"""
+    orig = filedialog.askopenfilename
+
+    def once(*a, **k):
+        filedialog.askopenfilename = orig
+        return path
+    filedialog.askopenfilename = once
+    try:
+        return fn()
+    finally:
+        filedialog.askopenfilename = orig
+
+
+def sheet_link_import(app, key):
+    name, _tab, _txt, fn, busy = SHEET_LINKS[key]
+    if busy(app):
+        return messagebox.showinfo('กำลังทำงาน', 'รอให้งานเสร็จก่อนนะ')
+    if AUTO.get('run') is not None:
+        return messagebox.showinfo('กำลังทำงาน', 'ออโต้ยังไม่จบ (ใช้ Chrome ตัวเดียวกัน) — รอให้จบ หรือกด ■ หยุดออโต้ ก่อนนะ')
+    if chrome_held_ask(app, lambda: sheet_link_import(app, key)):
+        return
+    if app._w_busy():
+        return messagebox.showinfo('กำลังทำงาน', 'มีงานอื่นใช้ Chrome อยู่ — รอให้เสร็จก่อนนะ')
+    if not XLSX_OK:
+        return messagebox.showerror('🔗 วางลิงก์ชีท', 'เครื่องนี้อ่านไฟล์ Excel ไม่ได้')
+    pref = 'sheet_url_' + key
+    prefs = getattr(app, 'prefs', None)
+    seed = prefs is not None and not prefs.get(pref) and bool(prefs.get(AUTO_PREF))
+    if seed:
+        prefs[pref] = prefs[AUTO_PREF]
+    sid = sheet_link_ask(app, '🔗 %s — นำเข้าจากลิงก์ Google Sheet' % name, pref)
+    if not sid:
+        if seed:                                          # กดยกเลิก = ไม่จำลิงก์ที่เติมให้เอง
+            prefs.pop(pref, None)
+        return
+    sheet_link_run(app, name, sid, lambda path: sheet_link_open(lambda: fn(app), path))
+
+
+def sheet_link_place(app, key):
+    """วางปุ่ม 🔗 ถัดจากปุ่มนำเข้าเดิมของแท็บ (หน้าตา/ระยะเท่าปุ่มข้างๆ)"""
+    name, tab, txt, _fn, _busy = SHEET_LINKS[key]
+    root = tab(app)
+    b = link_find_btn(root, txt) if root is not None else None
+    if b is None:
+        app.log('วางปุ่ม 🔗 วางลิงก์ชีท (%s) ไม่ได้ — หาปุ่มเดิมไม่เจอ' % name, 'WARN')
+        return None
+    if b.winfo_manager() == 'grid':                       # แท็บค้นหา: ปุ่มเดิมอยู่ใน grid -> เลื่อนของทางขวาไป 1 ช่อง
+        box, r, c = b.master, int(b.grid_info()['row']), int(b.grid_info()['column'])
+        for w in box.grid_slaves(row=r):
+            wc = int(w.grid_info()['column'])
+            if wc > c:
+                w.grid_configure(column=wc + 1)
+        w = app._btn(box, '🔗  วางลิงก์ชีท', lambda: sheet_link_import(app, key))
+        w.grid(row=r, column=c + 1, padx=(0, 8), ipadx=8, ipady=4)
+        return w
+    if key in ('ev', 'create', 'gen'):                    # แถวปุ่มเดิมเต็มแล้ว (จอแคบปุ่มเดิมจะโดนตัด) -> ขึ้นแถวใหม่ใต้ปุ่มนำเข้า
+        row = tk.Frame(b.master.master, bg=C['bg'])
+        row.pack(fill='x', pady=(6, 0), after=b.master)
+        w = app._btn(row, '🔗  วางลิงก์ชีท (ไม่ต้องโหลดไฟล์)', lambda: sheet_link_import(app, key))
+        w.pack(side='left', ipadx=8, ipady=3)
+        return w
+    w = app._btn(b.master, '🔗  วางลิงก์ชีท', lambda: sheet_link_import(app, key))
+    w.pack(side='left', padx=(8, 0), ipadx=8, ipady=4, after=b)
+    return w
+
+
+def cib_clear_made(tab):
+    """🗑 ล้างประวัติ “Premium Check In ที่สร้างแล้ว” — กติกาเดียวกับแท็บสร้าง Product (เลือก = ลบที่เลือก · ไม่เลือก = ทั้งหมด)"""
+    if tab._busy():
+        return messagebox.showinfo('ล้างประวัติ', 'กำลังทำงานอยู่ — รอให้เสร็จก่อนนะ')
+    made = list(tab.st.get('made') or [])
+    sel = [tab._mmap[i] for i in tab.tree_made.selection() if i in tab._mmap]
+    ms = sel or made
+    if not ms:
+        return messagebox.showinfo('ล้างประวัติ', 'ยังไม่มีประวัติ Premium Check In ที่สร้างแล้ว')
+    uns = [m for m in ms if m.get('unsure')]
+    msg = ('ลบประวัติ “Premium Check In ที่สร้างแล้ว” %s %d แถว?\n'
+           '(ของบนเว็บไม่โดนลบ · รายการในคิวและรูปไอเทมทางซ้ายไม่โดนลบ)') % ('เฉพาะที่เลือก' if sel else 'ทั้งหมด', len(ms))
+    if uns:
+        msg += ('\n\n⚠  ในนี้มี %d ตัวที่ยังไม่แน่ใจว่าสร้างสำเร็จ (“? ตรวจบนเว็บ”):\n   %s\nเช็กบนเว็บก่อนค่อยลบดีกว่านะ'
+                % (len(uns), ', '.join(clean_text(m.get('slug')) or '-' for m in uns[:6]) + (' …' if len(uns) > 6 else '')))
+    if not messagebox.askyesno('ล้างประวัติ', msg, icon='warning' if uns else 'question',
+                               default='no' if uns else 'yes', parent=tab.app.root):
+        return
+    gone = {id(m) for m in ms}
+    tab.st['made'] = [m for m in made if id(m) not in gone]
+    tab._save()
+    tab._refresh_made()
+    tab.app.log('Check in Booster: ล้างประวัติที่สร้างแล้ว %d แถว (%s) · เหลือ %d' % (
+        len(ms), 'ที่เลือก' if sel else 'ทั้งหมด', len(tab.st['made'])), 'OK')
+
+
+def cib_clear_place(app):
+    tab = app.cib
+    mw = tab.tree_made.master
+    row = tk.Frame(mw.master, bg=C['bg'])
+    row.pack(fill='x', padx=(8, 14), pady=(2, 4), before=mw)
+    tab.btn_clear_made = app._btn(row, '🗑  ล้างประวัติ', lambda: cib_clear_made(tab))
+    tab.btn_clear_made.pack(side='left', ipadx=6, ipady=2)
+    tk.Label(row, text='(เลือกแถว = ลบที่เลือก · ไม่เลือก = ทั้งหมด)', bg=C['bg'], fg=C['dim'],
+             font=('Segoe UI', 8)).pack(side='left', padx=(8, 0))
+
+
+def sheet_links_install():
+    if getattr(App._build_ui, '_links165', False):
+        return
+    b0 = App._build_ui
+
+    def build(self, *a, **k):
+        r = b0(self, *a, **k)
+        self._sheet_link_btns = {}
+        for key in SHEET_LINKS:                           # พังแท็บเดียว = แท็บอื่นยังได้ปุ่ม
+            try:
+                self._sheet_link_btns[key] = sheet_link_place(self, key)
+            except Exception as ex:
+                self.log('วางปุ่ม 🔗 วางลิงก์ชีท (%s) ไม่ได้: %s' % (SHEET_LINKS[key][0], str(ex)[:80]), 'WARN')
+        try:
+            if getattr(self, 'cib', None) is not None:
+                cib_clear_place(self)
+        except Exception as ex:
+            self.log('วางปุ่ม 🗑 ล้างประวัติ (Check in Booster) ไม่ได้: %s' % str(ex)[:80], 'WARN')
+        return r
+    build._links165 = True
+    App._build_ui = build
+
+
+sheet_links_install()
 
 
 if __name__ == '__main__':
