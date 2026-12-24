@@ -3,6 +3,7 @@
 """
 TR Plus Ultra — โปรแกรมหลัก
 ===========================
+V1.16.6: 🛍 สร้าง Product — ร้านเลือกเองตามสกุลเงิน (Fame Point = Fame Shop · Dream Point = Main Shop) · หมวดหมู่เลือกจากรายการได้ · ราคาเต็มใส่ให้เท่าราคาขาย · ชื่อซ้ำในชีทไม่ปนกันตอนอ่านใหม่
 V1.16.5: 🔗 วางลิงก์ชีท ครบทุกแท็บที่นำเข้าไฟล์ (ค้นหา / สร้าง Item / สร้าง Bundle / Item Code / สร้าง Event / Oung Machine / Check in Booster / หลักฐานเทส) · Check in Booster: 🗑 ล้างประวัติ
 V1.16.4: 🛍 สร้าง Product — อ่านเวลาแบบไทย (30 ธ.ค. 2569 เวลา 12.00น.) · ป้าย “Point” = Dream Point · ช่องเวลาในหน้าแก้ไขพิมพ์แบบไหนก็ได้ (ไม่ได้ล็อกเวลา) · ปุ่ม 🔗 วางลิงก์ชีท
 V1.16.3: 🎲 Item Code — ชีทที่มีโค้ด Fix อยู่แล้ว (“Item code: MERRYCHRISTMASTR”) แต่ไม่มีกล่อง “โค้ดจำนวน N โค้ด” อ่านได้แล้ว = Fix Codes · ไม่บอกจำนวน/“ไม่จำกัด” = ไม่จำกัด · ปีย่อ พ.ศ. (1969) แปลงให้ · ตัวอ่านเดิมไม่แตะ
@@ -17842,7 +17843,53 @@ def shop_cat_web(shop, cat):
         return ''
     if any(shop_norm(c).startswith(k) for k in SHOP_KNOWN):
         return c
+    if shop_norm(c) in {shop_norm(x) for x in shop_web_cats()}:      # v1.16.6 เลือกชื่อเต็มจากรายการบนเว็บ (Dream Up - …)
+        return c
     return '%s - %s' % (shop or SHOP_NAMES[0], c)
+
+
+# v1.16.6 ร้านเลือกเองตามสกุลเงิน: Fame Point = Fame Shop · Dream Point = Main Shop
+#   (ไฟล์จริงทุกชีทเป็นแบบนี้ · ผู้ใช้: ชีท Fame Mall ต้องเป็น “Fame Shop - <หมวด>”) — เลือกร้านเองที่ปุ่ม = บังคับทุกแถว
+SHOP_AUTO = 'auto'
+SHOP_OF_CUR = {'Dream Point': SHOP_NAMES[0], 'Fame Point': SHOP_NAMES[1]}
+SHOP_WEB_PREF = 'shop_web_cats'
+# หมวดหมู่ที่เห็นบนเว็บจริงแล้ว — ที่เหลือเครื่องมือจำเพิ่มเองตอนเปิดช่องหมวดหมู่บนเว็บ (SHOP_WEB)
+SHOP_WEB_SEED = (
+    'Main Shop - โปรโมชั่น', 'Main Shop - กล่องสุ่ม', 'Main Shop - แคช', 'Main Shop - แฟชั่น', 'Main Shop - Pre-Order',
+    'Fame Shop - โปรโมชั่น', 'Fame Shop - กล่องสุ่ม', 'Fame Shop - ยอดนิยม', 'Fame Shop - Lucky Draw',
+    'Friendship Shop - Friendship Shop', 'Dream Up - Dream Up Promotion', 'Dream Up - July 2026',
+    'VIP - ร้าน VIP', 'MAU - ร้าน MAU')
+SHOP_WEB = {'cats': []}
+
+
+def shop_web_cats():
+    return list(dict.fromkeys(list(SHOP_WEB_SEED) + list(SHOP_WEB['cats'])))
+
+
+def shop_web_learn(app, opts):
+    """จำชื่อหมวดหมู่ที่เห็นบนเว็บ (ไว้ให้เลือกในหน้าแก้ไข) — เรียกจากเธรดงานได้ · พังก็เงียบ ไม่กระทบการกรอก"""
+    try:
+        have = set(shop_web_cats())
+        new = [x for x in (clean_text(o) for o in opts) if ' - ' in x and x not in have]
+        if not new:
+            return
+        SHOP_WEB['cats'] = (SHOP_WEB['cats'] + list(dict.fromkeys(new)))[-300:]
+
+        def _keep():
+            app.prefs[SHOP_WEB_PREF] = list(SHOP_WEB['cats'])
+            save_prefs(app.prefs)
+        app.root.after(0, _keep)
+    except Exception:
+        pass
+
+
+def shop_of(pick, cur):
+    """ร้านของแถวนี้: เลือกร้านไว้เอง = ร้านนั้น · อัตโนมัติ = ตามสกุลเงิน"""
+    return pick if pick in SHOP_NAMES else SHOP_OF_CUR.get(cur, SHOP_NAMES[0])
+
+
+def shop_cat_row(pick, p):
+    return shop_cat_web(shop_of(pick, p.get('cur')), p.get('cat'))
 
 
 def shop_num(v):
@@ -18015,6 +18062,8 @@ def shop_parse_rows(rows, sheet):
         p['price'] = prices.get(ck, '')
         p['thb'] = shop_num(val('thb'))
         p['full'] = shop_num(val('full')) if 'full' in got else ''
+        if not p['full']:
+            p['full'] = p['price']                   # v1.16.6 ชีทไม่บอกราคาเต็ม = เท่าราคาที่ขายจริง (ใส่ให้เห็นเลย)
         if p['full'] and p['full'] != p['price']:
             chk.append(chk_new('warn', 'ชีทบอกราคาเต็ม %s ไม่เท่าราคาที่ขายจริง %s — ใส่ตามชีท'
                                % (p['full'], p['price']), 'full', p['full']))
@@ -18164,19 +18213,31 @@ def shop_scan_sheets_wb(wb, progress=None):
 
 
 def shop_new_state():
-    return {'file': '', 'sheets': [], 'read_at': '', 'shop': SHOP_NAMES[0], 'start_mode': 'today',
+    return {'file': '', 'sheets': [], 'read_at': '', 'shop_pick': SHOP_AUTO, 'start_mode': 'today',
             'rows': [], 'made': []}
 
 
 def shop_carry(old_rows, new_rows):
     """อ่านชีทซ้ำ: ของที่สร้างแล้ว / รูปที่เลือก / เลข Bundle ที่ใส่เอง ยังอยู่ครบ (จับคู่ด้วย ชีท + ชื่อในชีท)"""
-    idx = {}
-    for o in old_rows or []:
-        idx.setdefault((o.get('sheet'), o.get('sheet_name')), o)
-    for p in new_rows:
-        o = idx.get((p.get('sheet'), p.get('sheet_name')))
+    # v1.16.6 ชื่อซ้ำในชีทเดียวกัน (เช่น เครื่องขยายเสียงฯ 10 ชิ้น 2 กล่อง) = จับคู่ตัวต่อตัว แถวเดิมก่อน
+    #   (เดิมเอาของกล่องแรกไปใส่ทุกกล่องที่ชื่อเดียวกัน — กล่องที่สองเลยขึ้น “สร้างแล้ว” ทั้งที่ยังไม่ได้สร้าง)
+    nk = lambda x: (x.get('sheet'), x.get('sheet_name'))
+    left = list(old_rows or [])
+    pair = {}
+    for same_row in (True, False):
+        for i, p in enumerate(new_rows):
+            if i in pair:
+                continue
+            j = next((j for j, o in enumerate(left) if nk(o) == nk(p)
+                      and (not same_row or o.get('row') == p.get('row'))), None)
+            if j is not None:
+                pair[i] = left.pop(j)
+    for i, p in enumerate(new_rows):
+        o = pair.get(i)
         if not o:
             continue
+        if not p.get('cat') and o.get('cat'):               # v1.16.6 ชีทเว้นหมวดหมู่ไว้ แต่เคยเลือกเองแล้ว
+            p['cat'] = o['cat']
         for k in ('made', 'last', 'img', 'order'):          # v1.11.2 + ลำดับการแสดงที่แก้ไว้
             if o.get(k):
                 p[k] = o[k]
@@ -18406,6 +18467,7 @@ class ShopRunner(PdRunner):
                 pass
             await page.wait_for_timeout(250)
             seen = opts or seen
+            shop_web_learn(self._app, opts)                  # v1.16.6 จำไว้ให้เลือกในหน้าแก้ไข
             hits = list(dict.fromkeys(x for x in opts if shop_norm(x) == shop_norm(want)))
             if len(hits) > 1:
                 self.log('   ! หมวดหมู่ “%s” ตรงหลายตัว (%s) — ไม่เดา ต้องเลือกเองบนเว็บ'
@@ -18891,7 +18953,8 @@ class ShopTab:
         self._mmap = {}
         self._build()
         self._load()
-        self.v_shop.set(self.st.get('shop') or SHOP_NAMES[0])
+        self.v_shop.set(self._pick())
+        SHOP_WEB['cats'] = [str(x) for x in ((getattr(app, 'prefs', None) or {}).get(SHOP_WEB_PREF) or [])]
         self.v_start.set(self.st.get('start_mode') or 'today')
         self.refresh()
 
@@ -18939,11 +19002,11 @@ class ShopTab:
         sh = tk.Frame(s1, bg=C['bg'])
         sh.pack(fill='x', pady=(6, 0))
         tk.Label(sh, text='ร้าน', bg=C['bg'], fg=C['fg'], font=FB).pack(side='left')
-        self.v_shop = tk.StringVar(value=SHOP_NAMES[0])
-        for nm in SHOP_NAMES:
-            tk.Radiobutton(sh, text=nm, value=nm, variable=self.v_shop, command=self._shop_changed,
+        self.v_shop = tk.StringVar(value=SHOP_AUTO)
+        for nm in (SHOP_AUTO,) + SHOP_NAMES:
+            tk.Radiobutton(sh, text='อัตโนมัติ' if nm == SHOP_AUTO else nm, value=nm, variable=self.v_shop, command=self._shop_changed,
                            **rb).pack(side='left', padx=(10, 0))
-        tk.Label(sh, text='หมวดหมู่บนเว็บ = <ร้าน> - <Category ในชีท>  เช่น Main Shop - โปรโมชั่น',
+        tk.Label(sh, text='อัตโนมัติ: Fame Point = Fame Shop · Dream Point = Main Shop  (หมวดบนเว็บ = ร้าน - Category)',
                  bg=C['bg'], fg=C['dim'], font=('Segoe UI', 8)).pack(side='left', padx=(14, 0))
 
         s2 = a._card(left, '2) ตรวจ / แก้ — ติ๊ก ☑ ตัวที่จะสร้าง · ดับเบิลคลิกแถว = แก้ไข', grow=True)
@@ -19072,7 +19135,7 @@ class ShopTab:
                                       '(ติ๊ก “กดปุ่ม สร้าง Product จริง” ถึงจะสร้าง)', fg=C['ok'])
 
     def _shop_changed(self):
-        self.st['shop'] = self.v_shop.get()
+        self.st['shop_pick'] = self.v_shop.get()
         self._save()
         self.refresh()
 
@@ -19084,8 +19147,17 @@ class ShopTab:
     def _mode(self):
         return self.st.get('start_mode') or 'today'
 
+    def _pick(self):
+        v = self.st.get('shop_pick')
+        return v if v in SHOP_NAMES else SHOP_AUTO
+
     def _issues(self, p):
-        return shop_issues(p, self._mode())
+        cs = shop_issues(p, self._mode())
+        cw, want = shop_norm(shop_cat_row(self._pick(), p)), SHOP_OF_CUR.get(p.get('cur'))
+        if want and any(cw.startswith(shop_norm(n) + ' ') for n in SHOP_NAMES if n != want):
+            cs = cs + [chk_new('warn', 'ราคาเป็น %s แต่หมวดหมู่เป็น “%s” — ปกติ %s อยู่ %s'
+                               % (p['cur'], shop_cat_row(self._pick(), p), p['cur'], want))]
+        return cs
 
     # ---------- เก็บ/โหลด ----------
     def _path(self):
@@ -19111,8 +19183,10 @@ class ShopTab:
                 raise ValueError('รูปแบบไฟล์ไม่ถูก')
             st = shop_new_state()
             st.update(d)
-            if st.get('shop') not in SHOP_NAMES:
-                st['shop'] = SHOP_NAMES[0]
+            st.pop('shop', None)                     # ก่อน v1.16.6 = ร้านเดียวทั้งคิว (ค่าเริ่ม Main Shop) → เริ่มที่อัตโนมัติ
+            for p in st['rows']:
+                if isinstance(p, dict) and not p.get('full'):
+                    p['full'] = p.get('price') or ''
             if st.get('start_mode') not in ('today', 'sheet'):
                 st['start_mode'] = 'today'
             self.st = st
@@ -19237,7 +19311,7 @@ class ShopTab:
         tr.tag_configure('warn', background=C['row_warn_bg'], foreground=C['row_warn_fg'])
         tr.tag_configure('made', foreground=C['ok'])
         tr.tag_configure('off', foreground=C['dim'])
-        shop = self.st.get('shop') or SHOP_NAMES[0]
+        pick = self._pick()
         rows = self.st.get('rows') or []
         n = {'use': 0, 'stop': 0, 'warn': 0, 'made': 0}
         back = []
@@ -19258,7 +19332,7 @@ class ShopTab:
                 n['stop'] += bool(stop)
                 n['warn'] += bool(warn and not stop)
             cb = PD_CB_ON if use else (PD_CB_DONE if made else PD_CB_OFF)
-            vals = (cb, i, p.get('name') or '?', shop_cat_web(shop, p.get('cat')) or '—', self.price_text(p),
+            vals = (cb, i, p.get('name') or '?', shop_cat_row(pick, p) or '—', self.price_text(p),
                     p.get('bundle') or '—', self.lim_text(p), shop_order(p), (p.get('start_sheet') or '—')[:16],
                     (p.get('end') or '—')[:19], '🖼' if p.get('img') else '—', self._status(p, stop, warn))
             iid = tr.insert('', 'end', values=vals, tags=(tag,) if tag else ())
@@ -19478,7 +19552,7 @@ class ShopTab:
         body = tk.Frame(top, bg=C['bg'])
         body.pack(fill='both', expand=True, padx=16, pady=12)
         fields = (('ชื่อสินค้า (ไทย = อังกฤษ)', 'name', 50),
-                  ('หมวดหมู่ (Category ตามชีท)', 'cat', 28),
+                  ('หมวดหมู่ (กด ▾ เลือกตามเว็บ หรือพิมพ์เอง)', 'cat', 28),
                   ('ราคาที่ขายจริง', 'price', 14),
                   ('ราคาเต็ม (เว้นว่าง = เท่าราคาที่ขายจริง)', 'full', 14),
                   ('เลข Bundle', 'bundle', 14),
@@ -19490,8 +19564,14 @@ class ShopTab:
         for r, (lbl, k, w) in enumerate(fields):
             tk.Label(body, text=lbl, bg=C['bg'], fg=C['dim'], font=('Segoe UI', 9), anchor='w').grid(
                 row=r, column=0, sticky='w', pady=3)
-            e = a._entry(body, width=w)
-            e.insert(0, shop_order(p) if k == 'order' else str(p.get(k) or ''))
+            if k == 'cat':                               # v1.16.6 เลือกจากรายการ (หมวดของร้านแถวนี้ขึ้นก่อน) · พิมพ์เองได้
+                me = shop_norm(shop_of(self._pick(), p.get('cur')))
+                e = ttk.Combobox(body, width=34, font=FM, values=sorted(
+                    shop_web_cats(), key=lambda x: not shop_norm(x).startswith(me)))
+                e.bind('<MouseWheel>', lambda ev: 'break')      # เลื่อนเมาส์ผ่าน = ค่าไม่เปลี่ยน
+            else:
+                e = a._entry(body, width=w)
+            e.insert(0, shop_order(p) if k == 'order' else str(p.get(k) or (p.get('price') if k == 'full' else '') or ''))
             e.grid(row=r, column=1, sticky='w', padx=(12, 0), pady=3, ipady=3)
             ents[k] = e
         r = len(fields)
@@ -19504,9 +19584,22 @@ class ShopTab:
         prev.grid(row=r + 1, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
         def _prev(*_):
-            prev.config(text='หมวดหมู่บนเว็บ: %s' % (shop_cat_web(self.st.get('shop'), ents['cat'].get()) or '—'))
+            prev.config(text='หมวดหมู่บนเว็บ: %s' % (
+                shop_cat_row(self._pick(), {'cat': ents['cat'].get(), 'cur': cb.get()}) or '—'))
         ents['cat'].bind('<KeyRelease>', _prev)
+        ents['cat'].bind('<<ComboboxSelected>>', _prev)
+        cb.bind('<<ComboboxSelected>>', _prev)
         _prev()
+        was = {'v': ents['price'].get().strip()}
+
+        def _full(*_):                                   # แก้ราคาขาย → ราคาเต็มที่เคยเท่ากันตามไปด้วย · ตั้งต่างไว้เอง = ไม่แตะ
+            v, f = ents['price'].get().strip(), ents['full'].get().strip()
+            if v != was['v'] and f in ('', was['v']):
+                ents['full'].delete(0, 'end')
+                ents['full'].insert(0, v)
+            was['v'] = v
+        ents['price'].bind('<KeyRelease>', _full)
+        ents['price'].bind('<FocusOut>', _full)
         pic = {'v': str(p.get('img') or '')}
         prow = tk.Frame(body, bg=C['bg'])
         prow.grid(row=r + 2, column=0, columnspan=2, sticky='w', pady=(10, 0))
@@ -19558,6 +19651,7 @@ class ShopTab:
             v['start_sheet'] = pd_dt_ok(v['start_sheet']) or ''
             for k in ('price', 'full'):
                 v[k] = shop_num(v[k]) if v[k] else ''
+            v['full'] = v['full'] or v['price']
             lim = shop_limit(v['limit'])[0] if v['limit'] else ''
             v['limit'] = lim if (lim == PD_FREE or re.fullmatch(r'\d+', lim or '')) else v['limit']
             if v['bundle'] != str(p.get('bundle') or ''):
@@ -19618,11 +19712,12 @@ class ShopTab:
         if run is None:
             return
         do = bool(self.v_do.get())
-        shop = self.st.get('shop') or SHOP_NAMES[0]
+        pick = self._pick()
+        shop = ' + '.join(dict.fromkeys(shop_of(pick, p.get('cur')) for p in run))
         if do:
             by = {}
             for p in run:
-                by.setdefault(shop_cat_web(shop, p.get('cat')), []).append(p)
+                by.setdefault(shop_cat_row(pick, p), []).append(p)
             msg = 'จะสร้าง Product จริงบนเว็บ %d ตัว\n\n' % len(run)
             for cat, ps in by.items():
                 msg += '• %s  ·  %d ตัว\n' % (cat, len(ps))
@@ -19635,7 +19730,7 @@ class ShopTab:
         jobs = []
         for p in run:
             x = dict(p)
-            x['cat_web'] = shop_cat_web(shop, p.get('cat'))
+            x['cat_web'] = shop_cat_row(pick, p)
             jobs.append((p.get('key'), x, shop_start(p, mode), p.get('end') or ''))
         self.running = True
         self.cancel = False
@@ -19826,8 +19921,8 @@ class ShopTab:
             '4) ▶ เริ่มทำงาน — ไม่ติ๊ก “สร้างจริง” = กรอกให้ดูแล้วไม่กดสร้าง\n'
             '   ติ๊ก “กดปุ่ม สร้าง Product จริง” = กดสร้าง + ยืนยันในป๊อปอัป\n'
             '5) เทสเสร็จ → ทางขวากด ↺ รีเซ็ตเวลาเริ่มขายตามชีท (แก้บนเว็บให้เป็นเวลาจริง)\n\n'
-            'หน้าเว็บที่กรอก: หมวดหมู่ = ร้าน - Category · ชื่อไทย = อังกฤษ · ลำดับการแสดง 0 · '
-            'สกุลเงิน Dream Point (ราคาเต็ม = ราคาที่ขายจริง) · Bundle (Primary) · จำกัดการซื้อ PLAYER / ไม่จำกัด\n'
+            'หน้าเว็บที่กรอก: หมวดหมู่ = ร้าน - Category (อัตโนมัติ: Fame Point = Fame Shop · Dream Point = Main Shop) · '
+            'ชื่อไทย = อังกฤษ · สกุลเงินตามชีท (ราคาเต็ม = ราคาที่ขายจริง) · Bundle (Primary) · จำกัดการซื้อ PLAYER / ไม่จำกัด\n'
             'ไม่ทำ “เงื่อนไขการซื้อ” · ชีทที่มี Reset / Limit ต่อรอบรีเซ็ต ต้องกรอกส่วนนั้นเองบนเว็บ'))
 
 
